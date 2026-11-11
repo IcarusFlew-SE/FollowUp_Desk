@@ -14,15 +14,15 @@ from .domain import safe_date
 CUSTOMER_COLUMNS = ["customer_id", "name", "type", "guardian_name", "phone", "birthday",
                     "first_visit_date", "last_checkup_date", "consent", "status"]
 RULE_COLUMNS = ["id", "name", "enabled", "audience", "when", "date_column", "offset_days",
-                "grace_days", "message"]
+                "grace_days", "message", "series"]   # series: optional, see domain.Rule
 
 RULES = [
-    ["R1", "First visit follow-up (adults)", "Yes", "Adult", "Once", "first_visit_date", 3, 5, "followup_adult"],
-    ["R2", "First visit follow-up (children, to guardian)", "Yes", "Child", "Once", "first_visit_date", 3, 5, "followup_child"],
-    ["R3", "Check-up reminder (adults)", "Yes", "Adult", "Every time", "last_checkup_date", 365, 30, "checkup_adult"],
-    ["R4", "Check-up reminder (children, to guardian)", "Yes", "Child", "Every time", "last_checkup_date", 180, 30, "checkup_child"],
-    ["R5", "Birthday wishes + voucher (adults)", "Yes", "Adult", "Yearly", "birthday", 0, 2, "birthday_adult"],
-    ["R6", "Birthday wishes + voucher (children, to guardian)", "Yes", "Child", "Yearly", "birthday", 0, 2, "birthday_child"],
+    ["R1", "First visit follow-up (adults)", "Yes", "Adult", "Once", "first_visit_date", 3, 5, "followup_adult", "first_visit"],
+    ["R2", "First visit follow-up (children, to guardian)", "Yes", "Child", "Once", "first_visit_date", 3, 5, "followup_child", "first_visit"],
+    ["R3", "Check-up reminder (adults)", "Yes", "Adult", "Every time", "last_checkup_date", 365, 30, "checkup_adult", "checkup"],
+    ["R4", "Check-up reminder (children, to guardian)", "Yes", "Child", "Every time", "last_checkup_date", 180, 30, "checkup_child", "checkup"],
+    ["R5", "Birthday wishes + voucher (adults)", "Yes", "Adult", "Yearly", "birthday", 0, 2, "birthday_adult", "birthday"],
+    ["R6", "Birthday wishes + voucher (children, to guardian)", "Yes", "Child", "Yearly", "birthday", 0, 2, "birthday_child", "birthday"],
 ]
 
 SCHEDULED_COLUMNS = ["id", "name", "enabled", "send_date", "send_time", "audience", "customer_ids",
@@ -78,7 +78,9 @@ HELP = [
     "  - Fill in dates as real dates (e.g. 2026-10-14). Update last_checkup_date after each check-up.",
     "Messages: your pre-typed messages. Edit the text freely. Placeholders in {curly brackets} are replaced for each customer.",
     "  - A typo such as {nmae} is caught when the file is loaded and that message will not be sent.",
-    "Rules: when each message is sent. Do NOT change the 'id' column (it is how the app remembers what was sent).",
+    "Rules: when each message is sent. Do NOT change the 'id' or 'series' columns (they are how the app remembers what was sent).",
+    "  - series: rules with the same series are ONE message (adult and kids' wording). A customer gets only one of them per",
+    "    date, even if 'type' is corrected after it was sent.",
     "  - when = Once: one message per customer, ever (e.g. first visit).",
     "  - when = Every time: one message each time the date changes (e.g. after every check-up).",
     "  - when = Yearly: one message every year on the date (e.g. birthday).",
@@ -252,10 +254,10 @@ LOG_MESSAGES = [
 # 'Every time' = once per customer per DOC, so each collection gets its own follow-ups, and repeated
 # rows for the same collection are messaged once.
 LOG_RULES = [
-    ["F1", "1st follow-up, 14 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 14, 10, "followup_1_adult"],
-    ["F2", "1st follow-up, 14 days after collection (kids)", "Yes", "Child", "Every time", "doc", 14, 10, "followup_1_child"],
-    ["F3", "2nd follow-up, 270 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 270, 14, "followup_2_adult"],
-    ["F4", "2nd follow-up, 270 days after collection (kids)", "Yes", "Child", "Every time", "doc", 270, 14, "followup_2_child"],
+    ["F1", "1st follow-up, 14 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 14, 10, "followup_1_adult", "FU1"],
+    ["F2", "1st follow-up, 14 days after collection (kids)", "Yes", "Child", "Every time", "doc", 14, 10, "followup_1_child", "FU1"],
+    ["F3", "2nd follow-up, 270 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 270, 14, "followup_2_adult", "FU2"],
+    ["F4", "2nd follow-up, 270 days after collection (kids)", "Yes", "Child", "Every time", "doc", 270, 14, "followup_2_child", "FU2"],
 ]
 
 LOG_SETTINGS = [
@@ -289,7 +291,7 @@ LOG_HELP = [
     "1. Your customer file (e.g. FOLLOW UP.xlsx): keep using it exactly as you do now. The app only READS it and never changes it.",
     "  - One row per collection. Type DOC (Date of Collection), NAME, CONTACT NO, GENDER, OR NO and ITEM TYPE as usual.",
     "  - Do not rename the headings DOC, NAME and CONTACT NO.",
-    "  - ITEM TYPE KID means the customer is a child: the kids' messages are used, sent to the number in CONTACT NO.",
+    "  - An ITEM TYPE containing KID (e.g. KID, KIDS, KID SV) means the customer is a child: the kids' messages are used, sent to the number in CONTACT NO.",
     "  - Notes in brackets after a number, such as 012-3456789 (M), are fine. Overseas numbers must start with +, e.g. +65 9123 4567.",
     "  - The same customer on several rows with the same DOC is messaged only once. A new DOC (a new collection) gets its own follow-ups.",
     "  - The 1ST/2ND FOLLOW UP columns are not needed by the app: it counts the days from DOC itself.",
@@ -299,7 +301,9 @@ LOG_HELP = [
     "Messages: your pre-typed messages. Edit the text freely. {name}, {shop_name} or any heading from your customer file",
     "  (written in small letters with _ for spaces, e.g. {or_no}, {item_type}) are filled in for each customer.",
     "  - Keep the 'Reply STOP' sentence: customers must always have an easy way to stop messages (PDPA).",
-    "Rules: when each message is sent. Do NOT change the 'id' column (it is how the app remembers what was sent).",
+    "Rules: when each message is sent. Do NOT change the 'id' or 'series' columns (they are how the app remembers what was sent).",
+    "  - series: rules with the same series are ONE message (adult and kids' wording). A customer gets only one of them per",
+    "    DOC, even if ITEM TYPE is corrected after it was sent.",
     "  - offset_days: days after DOC. grace_days: how many days late it may still go out automatically (e.g. if the PC was off",
     "    or the row was typed in late). After that it appears on the Missed tab.",
     "Scheduled: a one-off message on a date and time you choose (e.g. a closure notice). customer_ids: blank = everyone,",
@@ -330,7 +334,7 @@ def build_settings_workbook(path: Path | str, today: date | None = None) -> Path
     _header(rules, RULE_COLUMNS)
     for row in LOG_RULES:
         rules.append(row)
-    for letter, width in zip("ABCDEFGHI", (6, 52, 10, 10, 12, 14, 12, 12, 20)):
+    for letter, width in zip("ABCDEFGHIJ", (6, 52, 10, 10, 12, 14, 12, 12, 20, 10)):
         rules.column_dimensions[letter].width = width
     _dropdown(rules, "C", "Yes,No", 60)
     _dropdown(rules, "D", "Adult,Child,All", 60)

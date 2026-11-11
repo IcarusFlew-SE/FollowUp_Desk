@@ -175,9 +175,12 @@ def test_unknown_outcome_is_never_resent_until_the_client_decides(demo_xlsx, mak
     runner.cycle(book, NOW)
     uncertain = next(r for r in store.recent() if r["status"] == "uncertain")
     key = (uncertain["customer_id"], uncertain["rule_id"], uncertain["period_key"])
-    assert key not in {(p.due.customer.id, p.due.rule.id, p.due.period_key) for p in runner.plan(book, NOW).due}
+    before = {(store.ledger_id(p.due.customer.key), p.due.rule.id, p.due.period_key) for p in runner.plan(
+        with_settings(book, batch_size=50), NOW).due}
+    assert before and key not in before          # the key format matches the plan's (not vacuous)
+    assert key not in {(store.ledger_id(p.due.customer.key), p.due.rule.id, p.due.period_key) for p in runner.plan(book, NOW).due}
     store.resolve(uncertain["id"], was_sent=True, now=NOW)
-    assert key not in {(p.due.customer.id, p.due.rule.id, p.due.period_key) for p in runner.plan(book, NOW).due}
+    assert key not in {(store.ledger_id(p.due.customer.key), p.due.rule.id, p.due.period_key) for p in runner.plan(book, NOW).due}
 
 
 class _Exploding(FakeSender):
@@ -196,7 +199,7 @@ def test_interruption_mid_send_is_recovered_without_resending(demo_xlsx, tmp_pat
     runner, store = make_runner(sender)
     book = with_settings(load_book(demo_xlsx), batch_size=50)
     item = runner.plan(book, NOW).due[0].due
-    store.claim(item.customer.id, item.rule.id, item.period_key, item.due_date, "2026-10-14", NOW)   # killed here
+    store.claim(store.ledger_id(item.customer.key), item.rule.id, item.period_key, item.due_date, "2026-10-14", NOW)   # killed here
     store.close()
     runner2, store2 = make_runner(sender)
     assert store2.recover_pending(NOW) == 1

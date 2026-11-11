@@ -68,6 +68,13 @@ class Rule:
     offset_days: int   # negative = days before the date
     grace_days: int    # how late a message may still be sent automatically
     message: str       # key of the message template
+    series: str = ""   # rules sharing a series are ONE message in different wordings (e.g. adult / child):
+                       # a customer receives at most one of them per period, even if their type is
+                       # corrected after one went out. Blank = the rule is its own series.
+
+    @property
+    def ledger_series(self) -> str:
+        return self.series or self.id
 
 
 @dataclass(frozen=True)
@@ -103,8 +110,8 @@ class Due:
 
     @property
     def ident(self) -> tuple[str, str, str]:
-        """The once-only key: one message per (customer, rule, period)."""
-        return (self.customer.key, self.rule.id, self.period_key)
+        """The once-only key: one message per (customer, rule series, period)."""
+        return (self.customer.key, self.rule.ledger_series, self.period_key)
 
 
 # ----------------------------------------------------------------------------- rule engine

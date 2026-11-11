@@ -88,3 +88,25 @@ def test_reopening_an_existing_database_is_safe(tmp_path):
     path = tmp_path / "s.db"
     Store(path).close()
     Store(path).close()
+
+
+def test_ledger_ids_are_keyed_hashes_that_survive_a_restart(tmp_path):
+    store = Store(tmp_path / "s.db")
+    lid = store.ledger_id("P0123456789abcdef")
+    assert lid != "P0123456789abcdef" and lid.startswith("L")
+    assert Store(tmp_path / "s.db").ledger_id("P0123456789abcdef") == lid      # same key after reopening
+    assert Store(tmp_path / "other.db").ledger_id("P0123456789abcdef") != lid  # another install: unlinkable
+
+
+def test_a_database_with_history_from_before_the_key_keeps_its_ids(tmp_path):
+    import sqlite3
+    store = Store(tmp_path / "old.db")
+    store.conn.execute("DELETE FROM meta WHERE key='ledger_secret'")            # as written by older versions
+    store.conn.commit()
+    claim(store, cid="Pold")
+    store.close()
+    reopened = Store(tmp_path / "old.db")
+    assert reopened.ledger_id("Pold") == "Pold"                                 # nothing already sent is forgotten
+    assert ("Pold", "r1", "once") in reopened.state()[0]
+    assert sqlite3.connect(tmp_path / "old.db").execute(
+        "SELECT value FROM meta WHERE key='ledger_secret'").fetchone() == ("",)

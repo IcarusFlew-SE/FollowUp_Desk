@@ -11,6 +11,9 @@ message is never sent twice: a missed message is recoverable, a duplicate is not
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import sqlite3
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -48,6 +51,7 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self._migrate()
+        self._secret = self._ledger_secret()
 
     def _migrate(self) -> None:
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
@@ -58,6 +62,28 @@ class Store:
 
     def close(self) -> None:
         self.conn.close()
+
+    # -- pseudonymous ledger ids ----------------------------------------------------------------
+    def _ledger_secret(self) -> bytes:
+        """A random key made once per install and kept in this database (so it is backed up with the
+        history it protects). Without it, a ledger id cannot be linked back to a phone and name.
+
+        A database that already holds history from before this key existed keeps its ids as they
+        are (an empty key), so nothing that was sent is ever forgotten and sent again."""
+        row = self.conn.execute("SELECT value FROM meta WHERE key='ledger_secret'").fetchone()
+        if row is None:
+            has_history = self.conn.execute("SELECT 1 FROM sends LIMIT 1").fetchone() is not None
+            value = "" if has_history else secrets.token_hex(32)
+            with self.conn:
+                self.conn.execute("INSERT INTO meta VALUES ('ledger_secret', ?)", (value,))
+            return value.encode()
+        return row["value"].encode()
+
+    def ledger_id(self, customer_key: str) -> str:
+        """The id stored for a customer: a keyed hash, never the customer's own key."""
+        if not self._secret:
+            return customer_key                       # legacy database: ids unchanged
+        return "L" + hmac.new(self._secret, customer_key.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
 
     # -- meta -----------------------------------------------------------------------------
     def baseline(self, today: date) -> date:

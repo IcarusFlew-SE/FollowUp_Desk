@@ -7,7 +7,49 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
-## [Unreleased] - 2026-11-11: Senior review against the Implementation Plan
+## [Unreleased] - 2026-11-11 (b): Ledger identity fixes before the pilot (A1, A2) and "contains KID"
+
+Decisions taken (answers to Q-A to Q-D below): fix A1 and A2 now, **on condition that nothing changes for the data
+in the real file**. Match a child by "contains KID". Phone guess: warn only. Version control: `git init` and move the client file out.
+
+### Changed
+- **A1 fixed: rule `series`.** New optional Rules column `series`. Rules in the same series are one message in
+  different wordings: F1/F2 = `FU1` and F3/F4 = `FU2` in the shop starter, and the demo workbook gets `first_visit`, `checkup` and `birthday`.
+  A customer gets at most one message per series per DOC, so correcting ITEM TYPE after a send no longer repeats
+  the follow-up. The ledger format is unchanged (still one row per rule id). The series check happens when planning
+  (`Runner.plan`), so existing history keeps working. A blank or missing `series` behaves exactly as before.
+  Files: `domain.Rule.series`/`ledger_series`, `Due.ident`, `workbook._parse_rule`, `runner.Runner.plan`, `template`.
+- **A2 fixed: per-install ledger secret.** `Store` creates a random 256-bit key once (`meta.ledger_secret`), and every
+  customer id written to `state.db` is now `HMAC-SHA256(secret, person key)`. The key lives in `state.db`, so the
+  weekly backup covers it. **Migration-safe:** a database that already has send history and no key keeps
+  its ids unchanged (empty key), so nothing already sent can be sent again. Files: `store.py`, `runner.py`,
+  `controller._publish` (Activity names).
+- **Child match is now "contains KID"** (`KID`, `KIDS`, `KID SV`, `SV/KID`), as plan task 1.6 says. The Help sheet text is updated.
+- **Repo:** `git init` (branch `main`), initial commit `2ad0353`, and `.gitattributes` (LF; CRLF for `.bat`/`.ps1`;
+  `.xlsx` binary). The client file moved from `docs/FOLLOW UP.xlsx` to `..\client-data\FOLLOW UP.xlsx`, outside the
+  repo. Its SHA-256 is unchanged.
+
+### Verified
+- Tests: **167 passed, 9 skipped**. New tests: ITEM TYPE corrected after send (no repeat), 8 item-type cases,
+  ledger ids keyed, stable across restart and unlinkable across installs, legacy database keeps its ids. Two existing tests were
+  adjusted to build ledger ids the way the runner does. One assertion in
+  `test_unknown_outcome_is_never_resent_until_the_client_decides` was vacuous after A2, so it now also asserts that
+  its comparison set is non-empty.
+- **"Nothing changes" on the real data:** a replay of every 5-minute cycle from 2026-11-11 to 2027-09-30
+  (start_date = 2026-11-11, real caps) was recorded before and after the change. The output is **byte-identical**:
+  1,614 customers, all Data check lines, every daily due, missed and problem list with message text, and all
+  **454 messages sent** (peak 30 on 2026-11-29, as the cap allows). This was checked with both the existing settings file
+  (no `series` column) and a newly generated one (with `series`). No person and DOC in the real file has both an
+  adult and a child row, which is why the series cannot change today's output.
+- `--check` and `python -m followup_desk.template` both run without errors.
+
+### Still open from the review
+A3 is done (version control). A4 (silent failures and the watchdog), A5 (port lock), A6 (baseline), A7 (placeholder precedence)
+and the Low items are unchanged. Client questions C1, C3, C4, C8 and C9, and where the file is kept, are still open.
+
+---
+
+## 2026-11-11 (a): Senior review against the Implementation Plan
 
 ### Verdict
 **Phase 1 is complete and matches the plan.** All 9 tasks (1.1 to 1.9) are in the code, have tests, and reproduce on
@@ -98,7 +140,7 @@ design). The 6-month forecast averages about 2 per day with a peak of 32. Revisi
   C8 (written acceptance of the WhatsApp Web risk), C9 (go-live date), and where the file is kept (OneDrive or local).
 - A1 to A7 above, pending answers to the questions below.
 
-### Questions (engineering, for the developer/owner)
+### Questions (engineering, for the developer/owner). Answered 2026-11-11, see (b) above
 - **Q-A**: Fix A1 (shared follow-up series) and A2 (per-install secret) now, before the pilot? *Recommended: yes.*
 - **Q-B**: ITEM TYPE child match: whole token (current) or "contains KID" (as the plan says)?
 - **Q-C**: `git init` the project and move `FOLLOW UP.xlsx` out of `docs/`?

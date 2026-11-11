@@ -509,7 +509,8 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
             dates[column] = parsed
 
         item_type = cell_text(rec.get(cols["col_item_type"]))
-        kind = Kind.CHILD if {norm_key(t) for t in re.split(r"[/,;]", item_type)} & children else Kind.ADULT
+        item_key = norm_key(item_type)                    # 'containing KID': KID, KIDS, KID SV, SV/KID
+        kind = Kind.CHILD if any(t in item_key for t in children) else Kind.ADULT
         status = norm_key(rec.get(cols["col_status"], "") or "")
         receipt = cell_text(rec.get(cols["col_receipt"]))
         person = person_key(phone, name)
@@ -698,7 +699,9 @@ def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
     if problems or audience is None or when is None:
         issues.append(Issue("error", where, "; ".join(problems) + "; this rule is off"))
         return None
-    return Rule(rule_id, cell_text(rec.get("name")) or rule_id, audience, when, column, offset, grace, message)
+    series = norm_key(rec.get("series") or "")       # optional column; blank = the rule is its own series
+    return Rule(rule_id, cell_text(rec.get("name")) or rule_id, audience, when, column, offset, grace, message,
+                series)
 
 
 def _enum(enum_cls: Any, raw: Any, problems: list[str], label: str) -> Any:

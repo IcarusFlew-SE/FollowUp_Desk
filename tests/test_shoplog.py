@@ -168,6 +168,30 @@ def test_a_number_without_0_or_plus_is_flagged_because_its_country_is_a_guess(tm
     assert flagged == {"Customer file row 2 (SG NO PLUS)", "Customer file row 3 (ZERO DROPPED)"}
 
 
+def test_correcting_item_type_after_a_follow_up_went_out_does_not_send_it_again(tmp_path, make_runner):
+    path = make_log(tmp_path, [[COLLECTED, "BEN LIM", "016-5550202", "M", 103, "SV"]])   # typed as adult
+    make_companion(path)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [t for _, t in sender.sent if "Hi BEN LIM" in t]                       # F1, adult wording
+    edit_workbook(path, lambda wb: wb["Sheet1"].__setitem__("F2", "KID"))        # staff correct ITEM TYPE
+    book = load_book(path, TODAY)
+    assert book.customers[0].kind.value == "child"
+    assert not runner.plan(book, NOW).due                                       # F2 is the same 1st follow-up
+    runner.cycle(book, NOW)
+    assert len(sender.sent) == 1
+
+
+@pytest.mark.parametrize("item_type, kind", [("KID", "child"), ("KIDS", "child"), ("KID SV", "child"),
+                                             ("SV/KID", "child"), ("kid", "child"), ("SV", "adult"),
+                                             ("MF/OF", "adult"), (None, "adult")])
+def test_an_item_type_containing_kid_means_a_child(tmp_path, item_type, kind):
+    path = make_log(tmp_path, [[COLLECTED, "X", "012-3456789", "M", 1, item_type]])
+    make_companion(path)
+    assert load_book(path, TODAY).customers[0].kind.value == kind
+
+
 def test_implausible_dates_are_reported_and_not_used(log_xlsx):
     book = load_book(log_xlsx, TODAY)
     found = {i.where: (i.level, i.text) for i in book.issues}

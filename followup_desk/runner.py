@@ -91,16 +91,22 @@ class Runner:
         local = now_utc.astimezone(ZoneInfo(s.timezone))
         today = local.date()
         start = s.start_date or self.store.baseline(today)
-        blocked, failures = self.store.state()
+        blocked_rows, failures = self.store.state()
+        # The ledger holds one row per (customer, rule id, period). A message counts as already sent
+        # when ANY rule of its series was sent, e.g. the adult wording before ITEM TYPE became KID.
+        series_of = {r.id: r.ledger_series for r in book.rules}
+        blocked = {(c, series_of.get(r, r), p) for c, r, p in blocked_rows}
         plan = Plan(today)
         items = (evaluate(book.customers, book.rules, today, start, s.missed_visible_days)
                  + evaluate_scheduled(book.customers, book.scheduled, local, start, s.missed_visible_days))
         seen: set[tuple[str, str, str]] = set()
         for item in sorted(items, key=lambda d: (d.due_date, d.customer.id, d.rule.id)):
-            if item.ident in blocked or item.ident in seen:
+            ledger = self.store.ledger_id(item.customer.key)
+            key = (ledger, item.rule.ledger_series, item.period_key)
+            if key in blocked or key in seen:
                 continue                       # already sent / in flight / needs checking, or the
-            seen.add(item.ident)               # same person on another row (e.g. repeated order rows)
-            if failures[item.ident] >= MAX_ATTEMPTS:
+            seen.add(key)                      # same person on another row (e.g. repeated order rows)
+            if failures[(ledger, item.rule.id, item.period_key)] >= MAX_ATTEMPTS:
                 plan.gave_up.append(item)
                 continue
             planned = self._build(book, item)
@@ -170,7 +176,7 @@ class Runner:
                 break
 
             item = planned.due
-            row = self.store.claim(item.ident[0], item.rule.id, item.period_key,
+            row = self.store.claim(self.store.ledger_id(item.customer.key), item.rule.id, item.period_key,
                                    item.due_date, day, now_utc)
             if row is None:
                 continue                       # lost a race: someone already claimed it
