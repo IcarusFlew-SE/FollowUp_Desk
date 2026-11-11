@@ -10,8 +10,11 @@ Companion documents: `GUIDE.md` 4.0 (how staff use it), `DESIGN.md` 5.1 (technic
 | 1 | Read the shop's file as it is | Done, tested |
 | 2 | Safety and PDPA fixes found in the real data | Done, tested |
 | 3 | Verify and go live | Automated checks done. **Pilot on the client PC still to do** |
+| Review | Engineering review (section 8) | 5 fixes done and verified. **10 items open for review (R1 to R10)** |
 
-Section 6 lists the open questions for review. None of them blocks Phase 3, but C1 to C4 should be answered before go-live.
+Section 6 lists the open questions for the client. None of them blocks Phase 3, but C1, C3 and C4 should be answered before go-live.
+Section 8 lists the engineering review of 2026-11-11: what was fixed, and the gaps still open for review (R1 to R10).
+Details and evidence for each change are in `CHANGELOG.md`.
 
 ---
 
@@ -171,3 +174,49 @@ Still open: C1, C3, C4, C8, C9, and where the file is kept (the second part of C
 5. **"CHECK THE CHAT"** in Activity: look at that customer's WhatsApp chat, then click **It WAS sent** or **It was NOT sent**.
 6. **Change wording or timing:** use **Open messages & settings**. Edit the text, `offset_days` or `grace_days`. Never change a rule `id`.
 7. **Every Friday:** back up the three files listed in 4.2.
+
+---
+
+## 8. Engineering review (2026-11-11)
+
+Scope: check the code against Phases 1 and 2, then audit scalability, availability, maintainability and security.
+Result: Phases 1 and 2 match the plan. Tests: 167 passed, 9 skipped (browser). Evidence: `CHANGELOG.md`.
+
+### 8.1 Fixed during the review (verified)
+
+| # | Problem | Fix | Verified by |
+|---|---|---|---|
+| V1 | Correcting ITEM TYPE (e.g. `SV` to `KID`) after a follow-up went out sent it again in the other wording | Optional Rules column `series`: F1/F2 = `FU1`, F3/F4 = `FU2`. One message per series per DOC | `test_correcting_item_type_after_a_follow_up_went_out_does_not_send_it_again` |
+| V2 | The send history key used a fixed salt written in the source code, so it could be linked back to a phone and name | A random key per install, kept in `state.db` (covered by the weekly backup). Existing history keeps its ids | `test_ledger_ids_are_keyed_hashes…`, `test_a_database_with_history…` |
+| V3 | Task 1.6 says ITEM TYPE "containing KID", but the code needed exactly `KID` | `KIDS`, `KID SV`, `SV/KID` now mean a child | `test_an_item_type_containing_kid_means_a_child` |
+| V4 | A number typed without `0` or `+` (e.g. `6593870011`) was silently read as Malaysian | Data check warning. It is still sent (decision: warn only). 0 rows in the real file today | `test_a_number_without_0_or_plus_is_flagged…` |
+| V5 | No version control. The real customer file was inside the project folder | git repository started. `FOLLOW UP.xlsx` moved to `..\client-data\` and is never committed | `git log` |
+
+**No change to what is sent:** every 5-minute check from 11 Nov 2026 to 30 Sep 2027 was replayed on the real file
+before and after the fixes. The output is byte-identical: the same 454 messages, dates, numbers and wording.
+
+### 8.2 Open for review
+
+Severity: **High** = before the pilot (P6). **Medium** = before go-live. **Low** = backlog.
+
+| # | Area | Problem | Suggested fix | Severity | Effort | Decision needed |
+|---|---|---|---|---|---|---|
+| R1 | Availability | Failures are silent. A crash, a logged-out WhatsApp or a PC that is off only shows on the banner, and only if someone looks | A daily summary to the shop's own WhatsApp number ("12 sent, 0 need checking"), and a warning if no check has run for a day | **High** | Small to medium | Which number gets the summary? |
+| R2 | Availability | A stuck browser call keeps the app "busy" forever, so nothing more is sent and nothing says so | A watchdog: if a check runs longer than N minutes, restart the browser and report it | Medium | Small | None |
+| R3 | Availability | The app starts through a Startup-folder shortcut, so it is not restarted if it crashes | Start through Windows Task Scheduler with "restart on failure" | Medium | Small | None |
+| R4 | Availability | The "already running" lock is a fixed network port (47653). If another program uses it, the app never starts | A lock file or a named Windows mutex | Low | Small | None |
+| R5 | Correctness | The first-run date is recorded the first time the settings load, even while the app is OFF and before the clock is verified | Require `start_date` for the shop's file (pilot step P3 already sets it) | Low | Small | Make `start_date` required? |
+| R6 | Correctness | A customer-file heading with the same name as a setting (e.g. `SHOP NAME`) replaces that setting in messages | Settings take priority over customer columns in `{placeholders}` | Low | Small | None |
+| R7 | Safety | Numbers without `0` or `+` are only warned about, not held back (V4) | Optionally skip them until corrected | Low | Small | Revisit if any appear on Data check |
+| R8 | Maintainability | No automatic test run, lint or type check. The README says Python 3.11+, but the code was only run on 3.14 | `pyproject.toml`, `ruff`, `mypy`, and a CI run on Python 3.11 and current | Medium | Small | Where will the repository be hosted? |
+| R9 | Maintainability | `workbook.py` (about 790 lines) reads two different file formats | Move the shop-file reader into its own module the next time it changes | Low | Small | None |
+| R10 | Documentation | The documents no longer match the code: the README still describes birthday and voucher messages and "100+ tests"; row C5 in section 6 still says "one sheet" and "a second sheet is ignored without warning" (replaced by task 1.9); `GUIDE.md` does not mention the `series` column (only the Help sheet does); `C:\Users\samal\Downloads\CLAUDE.md` describes an unrelated project and is picked up by AI tools for this folder | Update README, section 6 and `GUIDE.md`. Add a `CLAUDE.md` for this project | Medium | Small | None |
+
+**Scalability: no action needed.** Each check re-reads the file (1,614 rows in well under a second; 20,000 rows tested).
+The real limit is the WhatsApp daily cap of 30, chosen on purpose. Forecast: about 2 a day on average, peak 32 on 29 Nov 2026.
+Revisit only if more than 30 a day become due regularly.
+
+### 8.3 Suggested order
+1. Before the pilot: **R1**, then R2 and R3 (the app runs unattended, so a failure must not go unnoticed).
+2. During the pilot: R10 (documents staff will read), R8.
+3. Backlog: R4, R5, R6, R7, R9.

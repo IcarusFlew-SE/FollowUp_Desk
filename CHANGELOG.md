@@ -7,7 +7,18 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
-## [Unreleased] - 2026-11-11 (b): Ledger identity fixes before the pilot (A1, A2) and "contains KID"
+## [Unreleased] - 2026-11-11 (c): Open review items added to the Implementation Plan
+
+### Changed
+- `docs/IMPLEMENTATION_PLAN.md`: new **section 8, Engineering review**. It covers 8.1 fixed and verified (V1 to V5), 8.2 open for review
+  (R1 to R10, each with severity, effort and the decision needed) and 8.3 suggested order. The status table has a
+  Review row, and the intro now says C2 is answered.
+- Mapping from this log's review ids to the plan: A1 = V1, A2 = V2, A3 = V5, A4 = R1 + R2 + R3, A5 = R4, A6 = R5, A7 = R6.
+  Low items: phone hold-back = R7, CI/lint = R8, `workbook.py` split = R9, doc drift and parent `CLAUDE.md` = R10.
+
+---
+
+## 2026-11-11 (b): Ledger identity fixes before the pilot (A1, A2) and "contains KID"
 
 Decisions taken (answers to Q-A to Q-D below): fix A1 and A2 now, **on condition that nothing changes for the data
 in the real file**. Match a child by "contains KID". Phone guess: warn only. Version control: `git init` and move the client file out.
