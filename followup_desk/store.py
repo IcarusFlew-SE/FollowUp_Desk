@@ -1,0 +1,137 @@
+"""SQLite send ledger: the single source of truth for 'has this message already gone out?'.
+
+It deliberately holds no personal data beyond the customer id. State machine per message:
+
+    claim ──> pending ──> sent
+                     ├──> failed     (definitely not sent; may be retried, up to a limit)
+                     └──> uncertain  (outcome unknown, e.g. app killed mid-send; NEVER auto-resent)
+
+A message is recorded as 'pending' BEFORE it is sent. If the process dies in between, the
+message is never sent twice: a missed message is recoverable, a duplicate is not.
+"""
+from __future__ import annotations
+
+import sqlite3
+from collections import Counter
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+BLOCKING = ("pending", "sent", "uncertain")
+
+_SCHEMA_V1 = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE sends (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id TEXT NOT NULL,
+    rule_id     TEXT NOT NULL,
+    period_key  TEXT NOT NULL,
+    due_date    TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('pending','sent','failed','uncertain')),
+    detail      TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX ux_sends_active ON sends (customer_id, rule_id, period_key)
+    WHERE status IN ('pending','sent','uncertain');
+CREATE INDEX ix_sends_day ON sends (day);
+"""
+
+
+def _ts(now: datetime) -> str:
+    return now.isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, path: Path | str):
+        self.conn = sqlite3.connect(str(path), timeout=10)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self._migrate()
+
+    def _migrate(self) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            self.conn.executescript(_SCHEMA_V1)
+            self.conn.execute("PRAGMA user_version = 1")
+        # future schema changes: add `if version < 2:` blocks here, never edit V1.
+
+    def close(self) -> None:
+        self.conn.close()
+
+    # -- meta -----------------------------------------------------------------------------
+    def baseline(self, today: date) -> date:
+        """The day the software first ran. Nothing due before it is ever sent."""
+        row = self.conn.execute("SELECT value FROM meta WHERE key='start_date'").fetchone()
+        if row:
+            return date.fromisoformat(row["value"])
+        with self.conn:
+            self.conn.execute("INSERT INTO meta VALUES ('start_date', ?)", (today.isoformat(),))
+        return today
+
+    # -- once-only ledger -------------------------------------------------------------------
+    def claim(self, customer_id: str, rule_id: str, period_key: str, due: date,
+              day: str, now: datetime) -> int | None:
+        """Reserve the right to send. Returns the row id, or None if already claimed/sent."""
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO sends (customer_id, rule_id, period_key, due_date, day, status, "
+                    "created_at, updated_at) VALUES (?,?,?,?,?, 'pending', ?, ?)",
+                    (customer_id, rule_id, period_key, due.isoformat(), day, _ts(now), _ts(now)))
+            return cur.lastrowid
+        except sqlite3.IntegrityError:
+            return None
+
+    def finish(self, row_id: int, status: str, detail: str, now: datetime) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE sends SET status=?, detail=?, updated_at=? WHERE id=?",
+                              (status, detail[:300], _ts(now), row_id))
+
+    def state(self) -> tuple[set[tuple[str, str, str]], Counter]:
+        """(keys that must never be sent again, failed-attempt counts per key)."""
+        blocked: set[tuple[str, str, str]] = set()
+        failures: Counter = Counter()
+        for r in self.conn.execute("SELECT customer_id, rule_id, period_key, status FROM sends"):
+            key = (r["customer_id"], r["rule_id"], r["period_key"])
+            if r["status"] in BLOCKING:
+                blocked.add(key)
+            else:
+                failures[key] += 1
+        return blocked, failures
+
+    def count_claims(self, day: str) -> int:
+        marks = ",".join("?" * len(BLOCKING))
+        return self.conn.execute(f"SELECT COUNT(*) FROM sends WHERE day=? AND status IN ({marks})",
+                                 (day, *BLOCKING)).fetchone()[0]
+
+    # -- recovery & manual resolution --------------------------------------------------------
+    def recover_pending(self, now: datetime) -> int:
+        """At start-up: anything still 'pending' was interrupted. Never resend it blindly."""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE sends SET status='uncertain', updated_at=?, "
+                "detail='The app closed while sending. Check the WhatsApp chat.' WHERE status='pending'",
+                (_ts(now),))
+        return cur.rowcount
+
+    def resolve(self, row_id: int, was_sent: bool, now: datetime) -> bool:
+        """The client checked the chat and tells us what really happened."""
+        status, detail = (("sent", "Confirmed as sent by you") if was_sent
+                          else ("failed", "Marked as not sent by you; will be retried"))
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE sends SET status=?, detail=?, updated_at=? WHERE id=? AND status='uncertain'",
+                (status, detail, _ts(now), row_id))
+        return cur.rowcount == 1
+
+    def recent(self, limit: int = 300) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM sends ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def prune(self, keep_days: int, now: datetime) -> int:
+        """Data retention: drop ledger rows older than `keep_days`."""
+        cutoff = _ts(now - timedelta(days=keep_days))
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM sends WHERE created_at < ?", (cutoff,))
+        return cur.rowcount
