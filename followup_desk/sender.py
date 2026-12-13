@@ -24,6 +24,11 @@ SELECTORS = {
 }
 
 
+def _letters(text: str) -> str:
+    """Letters and digits only: WhatsApp shows emoji as pictures and may change spaces, so compare the rest."""
+    return "".join(ch for ch in text if ch.isalnum())
+
+
 class Outcome(str, Enum):
     SENT = "sent"
     FAILED = "failed"        # definitely not sent
@@ -113,12 +118,18 @@ class WhatsAppWebSender:
     def connect(self, timeout_s: int = 180) -> bool:
         """Open WhatsApp Web and wait for the client to scan the QR code (first time only)."""
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
-        page = self._page()
-        page.goto(self.base_url, wait_until="domcontentloaded")
         try:
+            page = self._page()
+            page.goto(self.base_url, wait_until="domcontentloaded")
             page.wait_for_selector(SELECTORS["chat_list"], state="visible", timeout=timeout_s * 1000)
             return True
         except PlaywrightTimeout:
+            return False
+        except Exception:
+            # Usually the WhatsApp window was closed before the QR code was scanned, or there is no internet.
+            # Not a program fault: start a fresh browser next time.
+            log.info("The WhatsApp window was closed (or could not load) before the QR code was scanned.")
+            self.close()
             return False
 
     def ready(self) -> str | None:
@@ -132,20 +143,27 @@ class WhatsAppWebSender:
         except PlaywrightTimeout:
             return "WhatsApp is not connected. Click 'Connect WhatsApp' and scan the QR code with the shop phone."
         except Exception as exc:
-            log.warning("browser problem: %s", exc)
-            return f"The browser could not be started ({type(exc).__name__}). Make sure Microsoft Edge is installed."
+            log.warning("Microsoft Edge could not be opened for WhatsApp Web (%s)", type(exc).__name__, exc_info=True)
+            return ("Microsoft Edge could not be opened for WhatsApp Web. Make sure Edge is installed and not "
+                    "stuck, then turn the app OFF and ON again.")
 
     def send(self, phone: str, text: str) -> SendResult:
-        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeout
         page = self._page()
         url = f"{self.base_url}/send?phone={phone}&text={quote(text, safe='')}"
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=self.open_timeout_ms)
             box = page.wait_for_selector(SELECTORS["compose"], state="visible", timeout=self.open_timeout_ms)
+            loaded = box.inner_text().strip()
         except PlaywrightTimeout:
             return SendResult(Outcome.FAILED, "The chat did not open (invalid number, or WhatsApp not ready)")
-        if not box.inner_text().strip():
+        except PlaywrightError as exc:         # e.g. no internet: Enter was never pressed, so nothing was sent
+            log.warning("The chat page could not be opened (%s)", type(exc).__name__)  # its text holds the URL: number + message
+            return SendResult(Outcome.FAILED, "The chat could not be opened (is the internet working?)")
+        if not loaded:
             return SendResult(Outcome.FAILED, "The message text did not load into the chat box")
+        if _letters(loaded) != _letters(text):  # e.g. an old draft in the box: never send what we did not write
+            return SendResult(Outcome.FAILED, "The chat box held different text than the message")
         box.press("Enter")
         try:
             page.wait_for_function(

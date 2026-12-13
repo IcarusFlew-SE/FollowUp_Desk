@@ -1,364 +1,958 @@
-# FollowUp Desk: Plain-Language Guide
+# FollowUp Desk: Client Guide
 
-For shop owners, staff and anyone new to the project. No technical background needed for Parts 1 to 7.
-Parts 8 to 10 are for the person who installs and maintains it. Line numbers refer to the code as it is today and
-will drift as the code changes; the names next to them stay valid.
+How to set up, use and look after the shop's automatic WhatsApp follow-ups.
 
----
-
-## Part 1. What is this, in one minute?
-
-FollowUp Desk is a small program that lives on the shop PC. It does one job:
-
-> **It reads your customer list from an Excel file and sends your own pre-written WhatsApp messages at the right
-> time, by itself, to each customer only once.**
-
-Examples of messages it can send:
-- "Thank you for visiting" 3 days after a first visit
-- "Time for your eye check-up" 12 months after the last one (6 months for children, sent to the parent)
-- "Happy birthday, here is your voucher" on the birthday
-- A one-off notice you choose a date and time for, such as "We are closed on Friday"
-
-**Nobody has to click "Send".** After a one-time setup, you only keep the Excel file up to date.
+Current as of 10 December 2026. For the developer: `docs/MAINTAINER.md`.
 
 ---
 
-## Part 2. The picture in your head
+## Start here
+
+Find yourself in the left column, then read the parts on the right.
+
+| If you are... | Read |
+|---|---|
+| The shop owner | [1](#1-what-followup-desk-does), [2](#2-must-knows-before-you-go-live), then [6](#6-the-window-explained) to [12](#12-looking-after-it) |
+| Staff using it every day | [6](#6-the-window-explained), [7](#7-everyday-tasks) and [10](#10-troubleshooting) |
+| Installing it on the shop PC | [3](#3-what-you-need), [4](#4-setting-it-up-on-the-shop-pc) and the [go-live checklist](#13-go-live-checklist) |
+| Trying it on your own computer | [5](#5-trying-it-on-your-own-computer) |
+| Maintaining the app | `docs/MAINTAINER.md` |
+
+---
+
+## Contents
+
+1. [What FollowUp Desk does](#1-what-followup-desk-does)
+2. [Must-knows before you go live](#2-must-knows-before-you-go-live)
+3. [What you need](#3-what-you-need)
+4. [Setting it up on the shop PC](#4-setting-it-up-on-the-shop-pc)
+5. [Trying it on your own computer](#5-trying-it-on-your-own-computer)
+6. [The window, explained](#6-the-window-explained)
+7. [Everyday tasks](#7-everyday-tasks)
+    - [Task 1. The morning look](#task-1-the-morning-look)
+    - [Task 2. Add customers](#task-2-add-customers)
+    - [Task 3. Move a follow-up date](#task-3-move-a-follow-up-date)
+    - [Task 4. Fix a row listed on Data check](#task-4-fix-a-row-listed-on-data-check)
+    - [Task 5. Answer a CHECK THE CHAT line](#task-5-answer-a-check-the-chat-line)
+    - [Task 6. A customer replies STOP](#task-6-a-customer-replies-stop)
+    - [Task 7. Send late (missed) messages](#task-7-send-late-missed-messages)
+    - [Task 8. Reconnect WhatsApp](#task-8-reconnect-whatsapp)
+    - [Task 9. Pause sending](#task-9-pause-sending)
+8. [Writing your messages](#8-writing-your-messages)
+9. [Changing settings](#9-changing-settings)
+10. [Troubleshooting](#10-troubleshooting)
+11. [What happens when things go wrong](#11-what-happens-when-things-go-wrong)
+12. [Looking after it](#12-looking-after-it)
+13. [Go-live checklist](#13-go-live-checklist)
+14. [Glossary](#glossary)
+
+---
+
+## 1. What FollowUp Desk does
+
+FollowUp Desk sends each customer **one pre-typed WhatsApp message on their follow-up date**.
+
+- It sends from the shop's own WhatsApp account.
+- Nobody needs to click Send.
+- After that one message, the conversation is yours. The app never reads or answers replies.
+
+### Where it gets its information
+
+The app reads your customer file, **FOLLOW UP.xlsx**, exactly as your staff keep it today.
+
+Each row with a DOC (Date of Collection) is one collection. A row is a child's collection when its ITEM TYPE contains **KID**; every other row is an adult's.
+
+| Who | Message | When it is sent |
+|---|---|---|
+| Adult | 1st follow-up | On the date in the **1ST FOLLOW UP** column. Normally DOC + 14 days. |
+| Adult | 2nd follow-up | On the date in the **2ND FOLLOW UP** column. Normally DOC + 270 days, about 9 months. |
+| Child (sent to the parent) | Six check-ups | One every 6 months for 3 years, on the dates in **KID FOLLOW UP 1** to **6** (DOC + 180, 360, 540, 720, 900 and 1,080 days). Rules K1 to K6. |
+
+**Mr. and Ms.** The app reads the **GENDER** column (M or F). Wherever a message says `{name}`, an adult with M is greeted as "Mr." and one with F as "Ms." followed by the **first word** of the name (TAN AH KOW becomes "Mr. TAN"; an initial such as "A. RAHMAN" keeps the full name). A blank gender, a name that already starts with a title (MRS, DR and so on), or a child gives the full name with no title. To turn this off, set `title_names` to **No** in Settings.
+
+### Which date is used
+
+- If the follow-up cell holds a sensible date, the message goes on that date.
+- So staff can move a follow-up just by typing a different date.
+- If the cell is empty, or does not hold a usable date, the app counts 14, 270 (or 180 to 1,080 for a child) days from DOC instead.
+- When that happens, the app notes it on the **Data check** tab.
+
+> **Note.** A "sensible date" is on or after the DOC, and no more than 180 days later than the normal date (DOC + 14, + 270, or the child's check-up day). A later date is treated as a typo, noted on Data check, and the normal date is used.
+
+### What it promises
+
+- Each message goes out **once per customer per collection**. Never twice.
+- This holds even if the PC restarts or someone edits the file.
+- A customer who collects again later gets new follow-ups for the new collection.
+
+### What it does not do
+
+- It does not reply to customers or read their messages.
+- It does not book appointments, send reminders or chase anyone.
+- It never changes, saves or rearranges your customer file.
+
+Anything after the first message is handled by your staff, as today.
+
+### How it works, in one picture
 
 ```
-  YOU edit Excel  --->  FollowUp Desk reads it every 5 min  --->  opens WhatsApp Web  --->  message sent
-  (customers,           (works out who is due today,              (on this PC, using        (customer gets it
-   messages, dates)      checks all safety rules)                   the shop's number)        on their phone)
+ Staff type customers       FollowUp Desk reads a copy        WhatsApp Web, on the        The customer gets
+ in FOLLOW UP.xlsx    --->  every 5 minutes and works   --->  shop PC, sends it from ---> one message per
+ (as today)                 out who is due today              the shop's account          follow-up date
 ```
 
-Three things to understand:
+Three things to remember:
 
-1. **Excel is your control panel.** Messages, timing rules and settings all live in one Excel file. Nothing is
-   typed into the program itself.
-2. **WhatsApp Web does the sending.** It is the same WhatsApp you use in a browser by scanning a QR code. The
-   program drives it automatically in Microsoft Edge. A WhatsApp Business account linked this way works the same.
-3. **A memory prevents double sends.** The program keeps a private log (a small database file) of every message
-   it has sent, so a customer can never receive the same message twice, even after a restart.
+1. **Your customer file is only read.** Your messages and settings live in a second file, **FollowUp Settings.xlsx**. The app creates it next to your customer file.
+2. **WhatsApp Web does the sending.** It runs in Microsoft Edge on the shop PC. You log it in once by scanning a QR code. WhatsApp Business accounts work the same way.
+3. **The app remembers what it has sent.** It records each message before sending it. That is how it avoids double messages.
 
----
-
-## Part 3. Setup (once, on the shop PC)
-
-You will need: a Windows 10/11 PC, Microsoft Edge (already installed), an internet connection, and the shop phone
-with WhatsApp or WhatsApp Business.
-
-| Step | What to do | What happens |
-|---|---|---|
-| 1 | Install **Python 3.11 or newer** from python.org. Tick **"Add to PATH"** during install. | Python is the engine the program runs on. |
-| 2 | Double-click **`install.bat`** (in the app folder). | Downloads the 3 small components the app needs, and **adds a shortcut to Windows Startup** so the app opens by itself whenever the PC starts. |
-| 3 | Double-click **`Try Demo.bat`**. | A window opens with made-up customers. **Nothing is really sent.** Use it to see how everything looks. Close it when done. |
-| 4 | Double-click **`Start FollowUp Desk.bat`**. A box asks if you have a customer file. Choose **No** to create a starter file, or **Yes** to pick yours. | Creates/opens your Excel file. |
-| 5 | Open the Excel file. Replace the sample messages with yours and set the shop name (see Part 4). | This is your content. |
-| 6 | In the app, click **Connect WhatsApp**. Edge opens WhatsApp Web. On the shop phone: WhatsApp > Linked devices > Link a device, and scan the QR code. | The PC is now logged in as the shop. This is remembered; you will not need to scan again unless WhatsApp logs you out. |
-| 7 | Add **one customer row with your own number** and consent = Yes. Click **TURN ON**. Check that you receive the message. | A safe real test before real customers. |
-| 8 | Add real customers. Click **TURN ON** (if not already on). | From now on it runs by itself. |
-
-**Tip:** the safest test is always your own number first. The WhatsApp Web page is the one part that could not be
-tested here, so this step matters.
-
-### What is already automatic after setup
-- The app starts when Windows starts.
-- The ON state is remembered, so it carries on after a restart or power cut.
-- When ON, it opens WhatsApp Web by itself at start-up. You do not need to click Connect again.
-- Messages send on their own at the right time.
-
-### What you will still do by hand
-- Click **TURN ON** the first time (a deliberate safety switch).
-- Scan the QR code if WhatsApp ever logs the PC out (the banner will tell you).
-- Keep the Excel file up to date.
+[Back to contents](#contents)
 
 ---
 
-## Part 4. Your daily job: the Excel file
+## 2. Must-knows before you go live
 
-There are two ways to keep customers. **If you already have your own customer file** (like the shop's
-`FOLLOW UP.xlsx`), read **4.0** and keep working exactly as you do now. Otherwise the app's starter file
-(4.1 to 4.6) holds everything in one file.
+Please read all seven points. Each one affects how you use the shop's WhatsApp.
 
-### 4.0 Using your own customer file (e.g. FOLLOW UP.xlsx)
+**1. The sending method is free, but unofficial.**
 
-**Nothing about your file changes.** The app only *reads* it: it never adds columns, sheets, colours or
-formulas, and never saves it.
+- WhatsApp's rules do not allow automatic messages through WhatsApp Web.
+- So WhatsApp **can restrict or ban the number**.
+- If WhatsApp changes its web page, sending can stop until the app is updated.
+- The app keeps volume low to reduce the risk: at most 30 messages a day, with pauses. The risk cannot be removed completely.
+- The official alternative is WhatsApp's paid Business API. The app can move to it later without changing how you use it.
+- Please accept this risk in writing before going live.
 
-| Your file | What the app does with it |
-|---|---|
-| One row per collection: `DOC`, `NAME`, `CONTACT NO`, `GENDER`, `OR NO`, `ITEM TYPE` | Each row is one collection by one customer |
-| `DOC` (Date of Collection) | **1st follow-up 14 days after**, **2nd follow-up 270 days after**. Counted from DOC itself, so the `1ST/2ND FOLLOW UP` columns are not needed (and a typed-over date there does no harm) |
-| `ITEM TYPE` = `KID` | The kids' wording is used, sent to the number in `CONTACT NO` |
-| `CONTACT NO` like `012-3720008 (M)` | The note in brackets is ignored. Overseas numbers must start with `+` (e.g. `+65 9123 4567`) |
-| `OR NO` | Shown in the app; use it in Scheduled `customer_ids` to pick customers |
-| The same customer on several rows with the **same DOC** (e.g. several orders) | Messaged **once** (shown as INFO on Data check) |
-| The same customer with a **new DOC** (came back) | Gets that collection's own follow-ups |
-| The empty rows that only hold formulas | Ignored |
-| A **new sheet** in the same file (e.g. for a new year) with the same `DOC`, `NAME`, `CONTACT NO` headings | Read as well. Data check names the sheet, e.g. `Customer file sheet '2027' row 5`. To read only one sheet, put its name in `customer_sheet` in the settings file |
+**2. Use a separate WhatsApp number if you can.** Then a restriction never cuts you off from your customers.
 
-**Adding customers:** type a new row in your file as usual and save. The app picks it up within 5 minutes.
-Inserting, sorting or filtering rows is safe. **Do not rename** the `DOC`, `NAME` and `CONTACT NO`
-headings. If you ever must, change `col_date` / `col_name` / `col_phone` in the settings file to match.
+**3. The shop PC must be on, logged in and online during shop hours.** If it is off for a while, late messages still go out by themselves for a time:
 
-**Everything else** (messages, timing, settings, the opt-out list) is in **`FollowUp Settings.xlsx`**, in
-the same folder. The app creates it the first time you pick your customer file. Open it with **Open messages &
-settings**. Its sheets are Messages, Rules, Scheduled, **Opt-out**, Settings and Help (they work as in 4.2
-to 4.6). Before anything is sent, type your **shop name** in Settings. Until you do, the app shows an error
-and sends nothing.
+- up to 10 days late for the 1st follow-up;
+- up to 14 days late for the 2nd follow-up.
 
-**Stopping messages to someone (PDPA):** type their phone number in the **Opt-out** sheet. Every starter
-message ends with "Reply STOP if you would rather not receive these messages", so customers can always ask.
+**4. Your customer file is never changed.** Keep entering customers exactly as you do now.
 
-**Data check will list** rows with no phone, a DOC that is not a date, or a DOC more than 60 days in the
-future (a likely typo, e.g. 2027 for 2025). Those rows get no messages until corrected.
+**5. Respect consent and privacy (PDPA).**
 
-The FollowUp starter file has six sheets (tabs at the bottom). **Do not rename the sheets or the column headings.**
+- Only message customers who agreed in the shop to be contacted.
+- The starter messages end with "Reply STOP if you would rather not receive these messages". The app does not add this line to your own wording, so keep it in your messages if you want customers to have an easy way to stop.
+- When someone replies STOP, add their number to the Opt-out list the same day. See [Task 6](#task-6-a-customer-replies-stop).
 
-### 4.1 Customers (one row per customer)
+**6. Replies are yours.** Customers reply in the normal WhatsApp chat on the shop phone.
 
-| Column | What to put | Notes |
-|---|---|---|
-| `customer_id` | A unique code, e.g. C001 | **Never change it** for the same person, or the app thinks they are new. |
-| `name` | Customer name | |
-| `type` | Adult or Child | Pick from the dropdown. |
-| `guardian_name` | Parent's name | Required for Child. |
-| `phone` | Phone number | For a Child, put the **parent's** number. A leading 0 becomes the country code (60 = Malaysia). |
-| `birthday` | Date | Used for birthday messages. |
-| `first_visit_date` | Date | Used for the follow-up. |
-| `last_checkup_date` | Date | **Update this after every check-up**; that starts the next reminder cycle. |
-| `consent` | Yes or No | **Must be Yes** to receive anything. Blank is an error, never "Yes". |
-| `status` | Active or Opted-out | Set **Opted-out** to stop all messages to that person. |
+**7. The WhatsApp linked to the PC is the one that sends.** If you link your personal WhatsApp while testing, messages go out from your personal number.
 
-You can add extra columns (for example `voucher_code`). Any column can be used inside a message as `{voucher_code}`.
-
-### 4.2 Messages (your pre-typed text)
-
-Two columns: `name` and `text`. Write the message and use `{name}`, `{guardian_name}`, `{shop_name}`,
-`{birthday_voucher}` or any customer column where you want the details filled in.
-
-> Hi {name}, thank you for visiting {shop_name}!
-
-- A typo such as `{nmae}` is caught when the file loads, and that message is switched off (it appears in **Data check**).
-- If a customer has an empty value for something the message needs, that message is **not sent half-empty**.
-
-### 4.3 Rules (automatic timing based on a customer's date)
-
-| Column | Meaning |
-|---|---|
-| `id` | Stable code (R1, R2...). **Do not change.** |
-| `enabled` | Yes/No. |
-| `audience` | Adult, Child or All. |
-| `when` | **Once** = one message ever. **Every time** = again each time the date changes (check-ups). **Yearly** = every year (birthdays). |
-| `date_column` | Which customer date to count from. |
-| `offset_days` | Days after that date (negative = before). |
-| `grace_days` | How many days late is still OK to send automatically. |
-| `message` | Which message to use. |
-
-Six starter rules are included: follow-ups, check-up reminders (adults 365 days, children 180 days), birthday with voucher.
-
-### 4.4 Scheduled (a message at a date and time you choose)
-
-For one-off messages like a closure notice or promotion.
-
-| Column | Meaning |
-|---|---|
-| `id` | Unique (S1, S2...). To send the same text again later, add a **new row with a new id**. |
-| `enabled` | Yes/No. The starter example is **No** until you change it. |
-| `send_date`, `send_time` | When it should go (e.g. 2026-12-24, 10:00). Nothing is sent before this. Blank time = when sending hours open. |
-| `audience` | Adult, Child or All. |
-| `customer_ids` | Blank = everyone in the audience. Or list ids: `C001, C007`. If the list matches nobody, **nobody** gets it (it never widens to everyone). |
-| `grace_days` | Days late still sent automatically (default 3). |
-| `message` | Which message to use. |
-
-Because the app checks every 5 minutes, a message set for 10:00 goes out at about 10:00 to 10:05.
-
-### 4.5 Settings
-
-| Setting | Default | Plain meaning |
-|---|---|---|
-| `shop_name` | (you fill in) | Used as `{shop_name}`. Required. |
-| `birthday_voucher` | sample text | Used as `{birthday_voucher}`. |
-| `timezone` | Asia/Kuala_Lumpur | The shop's time zone. Keeps dates right even if the PC's is wrong. |
-| `send_start` / `send_end` | 10:00 / 18:00 | Messages only go out between these times. |
-| `max_per_day` | 30 | Most messages in a day. The rest wait until tomorrow. |
-| `batch_size` | 5 | Most messages per check. Keeps sending gradual. |
-| `gap_min_seconds` / `gap_max_seconds` | 30 / 90 | Random pause between two messages. |
-| `check_every_minutes` | 5 | How often the app looks for due messages. |
-| `country_code` | 60 | Added to numbers starting with 0. |
-| `missed_visible_days` | 30 | How long a missed message stays visible. |
-| `start_date` | blank | Nothing due before this is sent. Blank = the day the app first ran. |
-
-### 4.6 Help
-Short instructions inside the file itself.
-
-**Saving:** close the file or save it in Excel. The app reads a copy, so having Excel open will not break anything,
-and changes are picked up within a few minutes.
+[Back to contents](#contents)
 
 ---
 
-## Part 5. The window: what you see
+## 3. What you need
+
+| Item | Details |
+|---|---|
+| A Windows PC | Windows 10 or 11, protected by a password. At the shop, it must stay on during shop hours. |
+| Microsoft Edge | Already on every Windows 10 and 11 PC. Setup checks for it. |
+| Python | Version 3.11 or newer. Free from python.org. Version 3.14 was tested. |
+| Internet | Any normal connection. The app also uses it to check the PC clock. |
+| A phone | The shop phone with WhatsApp or WhatsApp Business. You scan the QR code with it once. |
+| Your customer file | `FOLLOW UP.xlsx`, kept in one fixed folder. |
+| The app folder | `followup-desk`, supplied by the developer. |
+
+You do not need a server, a subscription or any extra account.
+
+### What is in the app folder
+
+| File | What it does |
+|---|---|
+| `install.bat` | Sets the app up. Run it once. You can run it again to repair the setup. |
+| `Try Demo.bat` | Opens the app with made-up customers. **It never sends anything.** |
+| `Start FollowUp Desk.bat` | Opens the real app. The desktop shortcut "FollowUp Desk" does the same. |
+| `Remove FollowUp Desk.bat` | Removes the shortcuts. It asks before deleting anything else. |
+| `docs\GUIDE.md` | This guide. |
+
+[Back to contents](#contents)
+
+---
+
+## 4. Setting it up on the shop PC
+
+Setup takes about one hour and is done once. The shop owner needs to be there for the WhatsApp step.
+
+> **Note.** Nothing is sent to a real customer until step 16.
+
+### A. Install the app (about 15 minutes)
+
+1. Copy the `followup-desk` folder to a permanent place, for example `C:\FollowUpDesk`.
+    - Do not use the Desktop, or any folder that syncs to OneDrive.
+2. Install **Python** from <https://www.python.org/downloads/>.
+    - On the first screen, tick **Add python.exe to PATH**.
+    - Then click **Install Now**.
+3. Open the `followup-desk` folder and double-click **`install.bat`**.
+    - A black window works through five steps. Each one should end with "OK":
+
+    ```
+    [1 of 5] Checking Python...            Found Python 3.14.2. OK.
+    [2 of 5] Checking Microsoft Edge...    Found. OK.
+    [3 of 5] Preparing the app's private Python folder (venv)...   OK.
+    [4 of 5] Downloading the app's components...   OK.
+    [5 of 5] Creating shortcuts...         Desktop shortcut "FollowUp Desk" created.
+    ```
+
+    - If a step says **PROBLEM**, read the **FIX** line under it. Do what it says, then run `install.bat` again.
+4. The window asks **"Start with Windows? [Y/N]"**.
+    - On the shop PC, press **Y**. The app will then open by itself every time the PC starts.
+    - When it says "Setup finished", press any key to close the window.
+5. Double-click **`Try Demo.bat`**.
+    - A window opens with made-up customers.
+    - Click **Turn ON** and watch messages appear on the **Activity** tab.
+    - Nothing is sent to anyone. Close the demo when you have seen it.
+
+### B. Link the shop's WhatsApp (about 5 minutes)
+
+6. Double-click the **FollowUp Desk** shortcut on the desktop.
+    - It asks "Do you already have a customer file?". Click **Cancel** for now.
+    - The banner at the top says "Choose your customer file to begin."
+7. Click **Connect WhatsApp**.
+    - An Edge window opens WhatsApp Web, showing a QR code.
+    - **Leave that Edge window open.** Closing it stops the connection.
+8. On the shop phone, open WhatsApp and scan the code:
+    - **Android:** tap **⋮**, then **Linked devices**, then **Link a device**.
+    - **iPhone:** tap **Settings**, then **Linked devices**, then **Link a device**.
+    - The bottom of the app window then says "WhatsApp is connected."
+    - The PC stays logged in from now on.
+
+### C. Send a test message to yourself (about 15 minutes)
+
+9. Make a test file in a **new, empty folder**, for example `C:\FollowUpDesk-test\Test.xlsx`.
+    - Row 1 holds the headings. Row 2 holds one test customer: you.
+
+    | DOC | NAME | CONTACT NO | GENDER | OR NO | ITEM TYPE | 1ST FOLLOW UP | 2ND FOLLOW UP |
+    |---|---|---|---|---|---|---|---|
+    | a recent date | your name | your mobile | M | 1 | SV | today's date | a later date |
+
+    - Typing today's date in **1ST FOLLOW UP** makes the 1st follow-up due today.
+    - The file must be in a folder of its own. The app keeps one settings file per folder.
+10. In the app, click **Choose a different file**. Answer **Yes**, and pick `Test.xlsx`.
+    - A message says the file will only be read.
+    - It also says a settings file was created next to it.
+11. Click **Open Messages & Settings**.
+    - Go to the **Settings** sheet.
+    - Type the shop name in the `value` column, next to `shop_name`.
+    - Save, and close Excel.
+12. Click **Check the file now**.
+    - The **Due now** tab shows one line: your name and the 1st follow-up.
+13. Click **Turn ON**. Do this between 09:00 and 22:00, the sending hours.
+    - Within about a minute, your phone receives the message.
+    - The **Activity** tab shows **Sent**.
+    - Check the wording on your phone, then click **Turn OFF**.
+
+### D. Connect the real customer file (about 15 minutes)
+
+14. Click **Choose a different file**. Answer **Yes**, and pick the real **FOLLOW UP.xlsx**.
+    - A new **FollowUp Settings.xlsx** is created beside it.
+    - The customer file itself is not touched.
+15. Click **Open Messages & Settings** and set two things on the **Settings** sheet:
+    - `shop_name`: the name your customers know you by.
+    - `start_date`: today's date. Follow-ups that fell due before this date are never sent. This stops a flood of old messages on day one.
+
+    Then read the messages on the **Messages** sheet. Change the wording if you wish (see [section 8](#8-writing-your-messages)). Save, and close Excel.
+16. Click **Check the file now**, then:
+    - Open the **Data check** tab. Fix any listed rows in FOLLOW UP.xlsx, or accept that those rows get no message.
+    - Open the **Due now** tab. These customers will get a message today.
+    - When you are happy, click **Turn ON**.
+
+### E. Check that it runs by itself
+
+17. Restart the PC.
+    - The app should open by itself, already **ON**.
+    - WhatsApp Web should open without asking for a new scan.
+18. On the first day, keep an eye on the **Activity** tab and the shop phone.
+
+From then on, nobody needs to click anything.
+
+### What is automatic, and what is not
+
+**Automatic after setup:**
+- The app starts with Windows.
+- It stays ON after restarts and power cuts.
+- It opens WhatsApp Web by itself.
+- It sends each message on the right date.
+
+**Still done by a person:**
+- Clicking Turn ON the first time.
+- Scanning the QR code again, if WhatsApp ever logs the PC out.
+- Answering customers' replies.
+- The occasional CHECK THE CHAT line. See [Task 5](#task-5-answer-a-check-the-chat-line).
+
+[Back to contents](#contents)
+
+---
+
+## 5. Trying it on your own computer
+
+You can try FollowUp Desk on any Windows computer before installing it at the shop.
+
+> **Warning.** Never test with the real customer list while a WhatsApp account is linked.
+> If the shop name is filled in and the app is ON, it **will message real customers**.
+> It sends from whichever WhatsApp is linked, which could be your personal number.
+> Always test with a file that holds only your own number.
+
+### Steps
+
+1. **Install.** Follow [section 4](#4-setting-it-up-on-the-shop-pc), steps 2 to 4.
+    - At **"Start with Windows? [Y/N]"**, press **N**. The app will then not open every time your computer starts.
+2. **Try the demo.** Double-click **`Try Demo.bat`** and click **Turn ON**.
+    - Look at each tab, and click **Open log**.
+    - The demo never sends anything. It also never touches your real settings.
+3. **Link WhatsApp.** This is optional. Follow section 4, steps 6 to 8.
+    - Use a number you are happy to send test messages from.
+4. **Send yourself one real message.** Follow section 4, steps 9 to 13.
+5. **Check the result.** Look at the **Activity** tab, your phone, and **Open log**. See [section 10](#10-troubleshooting) if something is unclear.
+
+### When you have finished
+
+Double-click **`Remove FollowUp Desk.bat`** and answer its two questions:
+
+1. "Remove the shortcuts now?" Press **Y**.
+2. "Delete the app's memory and WhatsApp login on this PC?"
+    - Press **Y** only on a test computer.
+    - **Never press Y on the shop PC.** The app would forget which customers already got a message.
+
+Then:
+- On your phone, open WhatsApp, go to **Linked devices**, tap this computer and choose **Log out**.
+- Delete the `followup-desk` folder and your test folder, if you no longer need them.
+
+### Good to know when testing
+
+- **Keep each customer file in its own folder.** The app makes one `FollowUp Settings.xlsx` per folder. Two customer files in the same folder share one settings file.
+- **If you already pointed the app at a copy of the real list:** leave the app **OFF**. Click **Choose a different file** and pick your test file instead. Then delete the `FollowUp Settings.xlsx` that was made next to the copy.
+- **Settings files made before 14 November 2026** do not read typed follow-up dates. Delete the old settings file and pick the customer file again to get a new one. You will need to type the shop name again. Or ask the developer to update it (`docs/MAINTAINER.md`).
+
+[Back to contents](#contents)
+
+---
+
+## 6. The window, explained
+
+This section shows what each part of the window means.
 
 ```
-+--------------------------------------------------------------+
-|  BANNER: colour + one sentence saying what the app is doing  |   green = fine, orange = waiting,
-+--------------------------------------------------------------+   grey = off, red = problem
-|  [ TURN ON / TURN OFF ]                                      |
-|  [Connect WhatsApp] [Open customer file] [Check the file now]|
-|  [Choose a different file]                                   |
-|  Tabs:  Due now | Missed | Activity | Data check              |
-|  Footer: Messages today: 5 of 30  |  latest notice           |
-+--------------------------------------------------------------+
++--------------------------------------------------------------------------------------------+
+|  BANNER: a colour and one sentence saying what the app is doing (click it to go there)     |
++--------------------------------------------------------------------------------------------+
+|  Getting started: v Customer file  v Files read  x WhatsApp connected ...  [Next: ...]     |
+|  [Turn ON] [Connect WhatsApp] [Open Customer Info File] [Open Messages & Settings]         |
+|            [Check the files now (F5)]                                          [More v]    |
+|  Find: [__________] [Clear]                                                                |
+|  Tabs:   Due now  |  Coming up  |  Missed  |  Activity  |  Data check                      |
+|  Footer: sending hours, messages sent today, and the latest notice                         |
++--------------------------------------------------------------------------------------------+
+```
+The **Getting started** line is shown only until everything needed is done. Its button always does the next step.
+
+### The banner
+
+The banner is the coloured strip at the top. Read it first. Click it to open the tab that needs you.
+
+| Colour | What it means | Example |
+|---|---|---|
+| Green | ON and working. | "ON. Last check 14:05. Next check in about 4 min." |
+| Orange | ON, but waiting. Most waits clear by themselves. | "ON, but waiting: Outside sending hours (09:00 to 22:00)." |
+| Grey | OFF. Nothing will be sent. | "OFF. Nothing will be sent." |
+| Red | A problem that needs you. | "FollowUp Settings.xlsx: Setting 'shop_name' is empty" |
+
+### The buttons
+
+| Button | What it does |
+|---|---|
+| **Turn ON / Turn OFF** | The main switch (first button, green or red). When OFF, nothing is sent. The app remembers your choice after a restart. |
+| **Connect WhatsApp** | Opens WhatsApp Web so you can scan the QR code. Needed the first time, or if WhatsApp logs the PC out. |
+| **Open Customer Info File** | Opens FOLLOW UP.xlsx in Excel. |
+| **Open Messages & Settings** | Opens FollowUp Settings.xlsx in Excel. |
+| **Check the file now** | Reads both files again straight away, instead of waiting up to 5 minutes. |
+| **More > Choose a different customer file** | Chooses which customer file the app reads. |
+| **More > Save the Activity list to Excel** | Saves what is on the Activity tab as an Excel file (for example as a monthly record). It holds customer names: keep it private. |
+| **More > Open log** | Opens the app's diary of what it did. See [section 10](#reading-the-log). |
+
+### The tabs
+
+| Tab | What it shows | What you do |
+|---|---|---|
+| **Due now** | Messages going out today, with the exact text each customer will get. | Nothing. They send by themselves. **First day only:** read them, then click **Approve today's messages**. |
+| **Coming up** | What becomes due in the next 14 days. | Nothing. |
+| **Missed** | Messages that were due, but are now too late. For example, the PC was off for two weeks. | Optional. See [Task 7](#task-7-send-late-missed-messages). |
+| **Activity** | Every message sent, with its result: **Sent**, **Failed** or **CHECK THE CHAT**. | Only act on CHECK THE CHAT. See [Task 5](#task-5-answer-a-check-the-chat-line). |
+| **Data check** | Rows the app cannot use, and phone numbers that look wrong. | Correct the row when convenient. See [Task 4](#task-4-fix-a-row-listed-on-data-check). |
+
+**Handy keys and clicks:** double-click a line (or press Enter) to read it in full; in that window, **Send me a test** asks once (showing the number, partly hidden) and sends the message to the shop's own number. Click a column heading to sort by it. Ctrl+F finds, Ctrl+1 to 5 switch tabs, F5 checks the files now.
+
+### Closing the window
+
+Closing the window stops all automatic messages until the app is opened again. The app asks you to confirm first.
+
+Leave the window open, and minimise it instead.
+
+[Back to contents](#contents)
+
+---
+
+## 7. Everyday tasks
+
+Each task below is a short set of steps.
+
+### Task 1. The morning look
+
+This takes about 10 seconds.
+
+1. Look at the banner.
+    - **Green:** nothing to do.
+    - **Orange:** read the sentence. Most waits clear by themselves.
+    - **Red**, or **Grey** when it should be on: see [section 10](#10-troubleshooting).
+2. If the footer at the bottom mentions something new, look at the **Activity** tab.
+
+### Task 2. Add customers
+
+1. Type the new row in FOLLOW UP.xlsx, exactly as you do today. Save.
+2. For an overseas number, type **+** and the country code first. For example: `+65 9123 4567` (Singapore) or `+86 138 1234 5678` (China).
+   If you forget the **+**, the app reads a number it recognises (for example an 11-digit China mobile) and asks you on **Data check** to confirm it. A number whose country is unclear is **not messaged** until you type `0` (Malaysia) or `+` and the country code.
+3. For a child's collection, put **KID** in ITEM TYPE. The message is then addressed to the parent.
+
+That is all. The app picks up the new row within 5 minutes.
+
+> **Note.** Sorting, filtering and inserting rows are all safe. So is typing the same order on several rows.
+> Please do not rename these headings: **DOC**, **NAME**, **CONTACT NO**, **1ST FOLLOW UP** and **2ND FOLLOW UP**.
+
+### Task 3. Move a follow-up date
+
+1. Find the customer's row in FOLLOW UP.xlsx.
+2. Type the new date in **1ST FOLLOW UP** or **2ND FOLLOW UP**. Save.
+
+The message now goes on the new date.
+
+If the message was already sent, changing the date does not send it again.
+
+### Task 4. Fix a row listed on Data check
+
+1. Open the **Data check** tab.
+    - The first line is a summary. For example: "1,200 customer rows read: 5 cannot be messaged until corrected, 8 to double-check, 4 notes, no action needed."
+    - Below it, the most important lines come first.
+2. Read the line. Each line has three parts: the level, where the problem is, and what it is. For example:
+    - **ERROR** · Customer file row 1926 (TAN) · CONTACT NO is missing or not a valid phone number.
+3. Click **Open Customer Info File**. Go to that row, correct it, and save.
+4. Click **Check the file now**. The line disappears from Data check.
+
+What the levels mean:
+
+| Level | Meaning |
+|---|---|
+| ERROR | This row gets **no** message until it is corrected. This level is also used for a message that failed 3 times. |
+| WARNING | The row is used, but something looks wrong. For example, a phone number with a digit too many. |
+| INFO | Just for your information. For example, the same customer on several rows (they are messaged once). |
+
+> **Tip.** Sometimes the app can tell what was probably meant. It then suggests it, for example:
+> "The rows around it are from Aug 2024: did you mean 04 Aug 2024?"
+> The app only suggests. It never changes your file.
+
+### Task 5. Answer a CHECK THE CHAT line
+
+CHECK THE CHAT means the app is not sure a message went out. For example, the power failed while it was sending.
+
+The app never resends these by itself, so a customer never gets the same message twice.
+
+1. On the **Activity** tab, note the customer's name on the CHECK THE CHAT line.
+2. On the shop phone, open that customer's chat.
+3. In the app, click the line. Then click one of these:
+    - **It WAS sent**, if you can see the message in the chat.
+    - **It was NOT sent**, if you cannot. The app then sends it at the next check.
+
+### Task 6. A customer replies STOP
+
+1. Click **Open Messages & Settings**. Go to the **Opt-out** sheet.
+2. Type their phone number on the next empty line, under `phone`. Save, and close Excel.
+
+Within 5 minutes, every row with that number stops getting messages.
+
+You can reply to the customer as you wish.
+
+### Task 7. Send late (missed) messages
+
+1. Open the **Missed** tab. Decide whether each late message is still worth sending.
+2. Click **Send these now...** and confirm.
+    - Up to 5 messages go out, with pauses between them.
+3. When they appear on the **Activity** tab, click again for the next 5, if needed.
+
+Missed messages you leave alone disappear from the list after 30 days.
+
+### Task 8. Reconnect WhatsApp
+
+Do this when the banner says "WhatsApp is not connected".
+
+1. Click **Connect WhatsApp**. An Edge window opens with a QR code. Leave it open.
+2. On the shop phone, open WhatsApp, go to **Linked devices**, tap **Link a device**, and scan the code.
+3. The footer says "WhatsApp is connected." Sending starts again at the next check.
+
+### Task 9. Pause sending
+
+For example, during a holiday or when the shop is closed.
+
+1. Click **Turn OFF**. Nothing is sent while the app is off.
+2. When you are back, click **Turn ON**.
+
+Late messages still go out by themselves, up to 10 days late for the 1st follow-up and 14 days for the 2nd. Older ones wait on the **Missed** tab.
+
+[Back to contents](#contents)
+
+---
+
+## 8. Writing your messages
+
+You can write the messages in your own words and style. Each message goes out exactly as you type it, with the customer's details filled in.
+
+### Where the messages are
+
+The messages are on the **Messages** sheet of FollowUp Settings.xlsx.
+
+- The `name` column says which message it is. **Do not change it.**
+- The `text` column is what the customer receives. **This is what you edit.**
+
+| `name` | When it is sent | Who reads it |
+|---|---|---|
+| `followup_1_adult` | Adults: 1st follow-up (about 14 days after DOC) | The customer |
+| `followup_2_adult` | Adults: 2nd follow-up (about 270 days after DOC) | The customer |
+| `followup_1_child` | Children: 1st check-up reminder (about 6 months after DOC) | The parent |
+| `followup_kid_next` | Children: check-ups 2 to 6 (every 6 months after that) | The parent |
+| `announcement` | Only for one-off notices on the Scheduled sheet | Whoever the notice is for |
+
+### How to edit a message
+
+1. Click **Open Messages & Settings**, and go to the **Messages** sheet.
+2. Click the `text` cell of the message you want to change.
+    - Edit it in the formula bar at the top of Excel. Long text is easier to read there.
+3. Save, and close Excel.
+4. In the app, click **Check the file now**.
+5. Open the **Due now** tab. It shows the new text, exactly as each customer will receive it.
+6. Open the **Data check** tab.
+    - If you made a mistake in a word in curly brackets, it is listed here.
+    - That message is switched off until you correct it. Nothing half-written is ever sent.
+
+### Adding the customer's details
+
+Words in curly brackets are replaced with each customer's own details.
+
+| Type this | The customer sees |
+|---|---|
+| `{name}` | Their name, from the NAME column. For example: TAN AH KOW |
+| `{shop_name}` | Your shop name, from the Settings sheet |
+| `{title}` | Mr. or Ms. You rarely need it: adults with GENDER M or F already get "Mr./Ms." before `{name}` by themselves. Use `{title}` only to put it somewhere else |
+| `{doc}` | The collection date. For example: 01 Nov 2026 |
+| `{item_type}` | What they collected, from ITEM TYPE. For example: SV |
+| `{or_no}` | The receipt number |
+| `{1st_follow_up}` | Their 1st follow-up date. For example: 15 Nov 2026 |
+| `{2nd_follow_up}` | Their 2nd follow-up date |
+
+**You can use any column from your customer file.** Follow three steps:
+
+1. Write the column heading in small letters.
+2. Put an underscore `_` wherever there is a space.
+3. Put curly brackets around it.
+
+So `OR NO` becomes `{or_no}`.
+
+**You can also add your own details.** Add a row to the **Settings** sheet. For example, put `shop_phone` in the `setting` column and your number in the `value` column. Then `{shop_phone}` works in every message.
+
+> **Note.** Names appear exactly as staff typed them. Most names in the shop's file are in capital letters.
+> So "Hi {name}" becomes "Hi Mr. TAN" for an adult with GENDER M: with a title only the first word of the name is used. With a blank gender it stays "Hi TAN AH KOW" (switch off with `title_names` = No).
+
+### Making it look good
+
+WhatsApp has its own simple formatting. Type these symbols and WhatsApp shows the style.
+
+| To get | Type this |
+|---|---|
+| **Bold** | `*Thank you*` |
+| *Italic* | `_eye check-up_` |
+| ~~Crossed out~~ | `~old price~` |
+| A new line | Press **Alt + Enter** inside the Excel cell |
+| A blank line between paragraphs | Press **Alt + Enter** twice |
+| A bullet point | Start the line with a dash and a space: `- ` |
+| A numbered list | Start the lines with `1. `, `2. `, and so on |
+| A quote | Start the line with `> ` |
+| An emoji 👓 😊 | Press the **Windows key** and **.** (full stop) together in Excel |
+| A link | Paste the full web address. WhatsApp makes it clickable. |
+
+### An example
+
+What you type in the `text` cell. Each new line is made with Alt + Enter.
+
+```
+Hi *{name}* 👓
+
+Thank you for collecting your new eyewear from *{shop_name}* on {doc}.
+
+If anything feels uncomfortable, we can adjust it for free:
+- Reply to this message, or
+- Visit us: https://maps.google.com/?q=Your+Shop
+
+_Reply STOP if you would rather not receive these messages._
 ```
 
-| Item | What it means / what to do |
-|---|---|
-| **Banner** | Read this first. Examples: "ON. Next check in about 4 min." / "ON, but waiting: WhatsApp is not connected..." / "OFF. Nothing will be sent." |
-| **TURN ON / OFF** | The master switch. OFF means nothing is sent. The setting is remembered. |
-| **Connect WhatsApp** | Opens WhatsApp Web to scan the QR code. Normally only needed the first time or after a logout. |
-| **Due now tab** | Messages that will be sent automatically (with a preview of the text). You do not click anything here. |
-| **Missed tab** | Messages that were due but too late (past `grace_days`, for example the PC was off for a week). They are **not** sent automatically. **Send these now...** sends them if *you* decide a late message is still worthwhile. |
-| **Activity tab** | A history: Sent, Failed, or **CHECK THE CHAT**. |
-| **CHECK THE CHAT** | The app could not tell whether a message went out (for example, the PC lost power mid-send). It **never resends these automatically** to avoid duplicates. Open WhatsApp, look at that customer's chat, then select the line and click **It WAS sent** or **It was NOT sent**. |
-| **Data check tab** | Lists any mistakes in your Excel file (bad date, missing phone, typo in a message). Rows with mistakes are skipped, never guessed. Aim for "No problems found". |
+What the customer receives:
+
+> Hi **Mr. TAN** 👓
+>
+> Thank you for collecting your new eyewear from **Your Shop** on 01 Nov 2026.
+>
+> If anything feels uncomfortable, we can adjust it for free:
+> - Reply to this message, or
+> - Visit us: https://maps.google.com/?q=Your+Shop
+>
+> *Reply STOP if you would rather not receive these messages.*
+
+### Rules to keep
+
+1. **Use curly brackets only for details.** "Save {10%}" is not allowed. Write "Save 10%" instead.
+2. **Spell each detail exactly.** A typo such as `{nmae}` switches the message off. Data check tells you.
+3. **Only use details that every row has.** If a customer's cell is empty, their message is held back. It is listed on Data check. NAME, DOC and the shop name are always safe.
+4. **Keep the STOP line.** It is how customers opt out, as PDPA requires.
+5. **Write both versions.** The child version is read by the parent. So write "{name}'s new glasses", not "your new glasses".
+
+### Test before it goes to customers
+
+The quick way: on **Due now** or **Coming up**, double-click a line and click **Send me a test**. The app shows the number it will use (for example `6012****000`) and asks first. It goes to the number in the setting `shop_phone`, starts with "TEST", and is not counted as sent to the customer.
+
+To test the whole route instead, after a big change:
+
+1. Click **Choose a different file**, and pick your test file. See [section 4, step 9](#c-send-a-test-message-to-yourself-about-15-minutes).
+2. Type today's date in its **1ST FOLLOW UP** cell, and save.
+3. Click **Turn OFF**, then **Turn ON**.
+4. Check how the message looks on your phone.
+5. Pick the real customer file again.
+
+### Tips for good follow-up messages
+
+- **Keep it short.** Three or four short lines get read. Long paragraphs get skipped.
+- **Make it personal.** Use the name. Mention what they collected, or when.
+- **Give one clear next step.** For example: "Reply here to book a time."
+- **Keep it a service message, not an advert.** Discounts and promotions count as marketing. Marketing needs the customer's separate agreement under PDPA. It also makes WhatsApp more likely to restrict the number.
+
+### What messages cannot do
+
+These need WhatsApp's paid Business API. They are not possible with the free method this app uses.
+
+- Buttons, quick-reply choices or menus.
+- Pictures, PDFs or other attachments, such as a voucher image.
+- Branded message templates with a header image.
+
+Each message is plain text, with the formatting above, links and emoji.
+
+[Back to contents](#contents)
 
 ---
 
-## Part 6. What happens behind the scenes (every 5 minutes)
+## 9. Changing settings
 
-The app goes through these checks **in order**. If any check fails, it stops and nothing is sent. The banner says why.
+Everything you can change is in **FollowUp Settings.xlsx**, next to your customer file.
 
-1. **Is the Excel file readable and correct?**
-2. **Is the PC clock right?** It compares with internet time. More than 15 minutes off, or no internet: stop.
-3. **Are we inside sending hours?** (default 10:00 to 18:00 shop time)
-4. **Is anything due?** It works out who is due today (see Part 4.3 and 4.4).
-5. **Is WhatsApp connected?**
-6. **Is there room today?** Daily limit (default 30) and batch size (default 5).
-7. **For each message:** write it in the log as "pending" **first**, send it, then record the result as sent, failed or uncertain. Wait a random 30 to 90 seconds before the next one.
-8. **Safety stop:** 3 problems in a row stops the batch. Turn OFF and ON again after checking WhatsApp.
+To change something:
 
-Who is eligible: only customers with **consent = Yes**, **status = Active** and a valid phone number.
+1. Click **Open Messages & Settings**.
+2. Make the change, then save and close Excel.
+3. The app uses the change within 5 minutes. To use it straight away, click **Check the file now**.
 
----
+### The sheets in the settings file
 
-## Part 7. "Why is it built this way?" (the reasons)
-
-| Design choice | Why |
+| Sheet | What it holds |
 |---|---|
-| **Excel as the control panel** | Staff already know Excel; changing a message or rule never needs a programmer. |
-| **WhatsApp Web instead of the official paid API** | It is free. **Trade-off:** it is unofficial. WhatsApp's terms prohibit automated messaging this way, so the number could be restricted. Use a **dedicated number**, keep volume low, and have the shop accept this risk in writing. |
-| **Low volume, pauses, sending hours** | Looks like a person, and lowers the chance of the number being flagged. |
-| **Consent required, opt-out honoured** | Legal and ethical (Malaysia PDPA). It is enforced in code, not left to habit. |
-| **Log written before sending** | If the power fails mid-send, the app knows something was in flight and will not repeat it. A missed message can be fixed; a duplicate cannot be un-sent. |
-| **"Uncertain" never auto-resends** | Same reason: when unsure, do nothing and ask a human. |
-| **Internet clock check** | A wrong PC date could fire birthday messages on the wrong day. |
-| **Missed messages need a click** | A birthday wish 3 weeks late is a business decision, not an automatic one. To avoid this, raise `grace_days`. |
-| **First-run baseline** | Installing on a shop with years of history does not send years of old messages. Nothing before the first-run date (or `start_date`) is sent. |
-| **Only one copy can run** | Two copies would double-send. The second refuses to start. |
-| **Log holds no names, numbers or text** | Privacy: only the customer id, rule id, dates and status. Logs show masked numbers (`6012****789`). |
-| **Starter file has consent = No** | The sample rows can never message a made-up number by accident. |
+| **Messages** | The wording of your messages. See [section 8](#8-writing-your-messages). |
+| **Rules** | When each message is sent. |
+| **Opt-out** | Phone numbers that must never get a message. |
+| **Settings** | Your shop name, sending hours, daily limit and start date. |
+| **Scheduled** | One-off notices on a set date. Not used for follow-ups. Leave `enabled` as No unless the developer sets one up. |
+| **Help** | Short instructions inside the file. |
 
----
+### Common changes
 
-## Part 8. Where everything is (for the maintainer)
-
-Folder: `followup-desk/`. All code is in `followup_desk/`. The names are stable; line numbers are approximate.
-
-### 8.1 Files at the top level
-| File | Purpose |
-|---|---|
-| `install.bat` | One-time setup: creates a private Python environment, installs components, **adds the Windows Startup shortcut**. |
-| `Start FollowUp Desk.bat` | Starts the app with no console window. The Startup shortcut points here. |
-| `Try Demo.bat` | Starts the demo (fake sender, sample data). |
-| `requirements.txt` | The 3 pinned components: `openpyxl` (Excel), `playwright` (drives Edge), `tzdata` (time zones). |
-| `requirements-dev.txt`, `pytest.ini` | Test tools (developers only). |
-| `README.md`, `docs/DESIGN.md`, `docs/GUIDE.md` | Overview, design decisions, and this guide. |
-
-### 8.2 Code files: what each does and where to look
-
-| File | Plain description | Key places |
-|---|---|---|
-| `__main__.py` | Entry point. Starts the app, `--demo`, or `--check`. Blocks a second copy. | `LOCK_PORT` line 31; `check()` line 34; `run()` line 61 |
-| `config.py` | Remembers the Excel path and the ON/OFF state in `app.json`; sets up logging. | `AppConfig` line 21 |
-| `workbook.py` | Reads and validates the Excel file. Bad rows are reported, never guessed. | `DEFAULT_SETTINGS` line 27; `normalize_phone` line 150; `load_book` line 191; `_parse_scheduled` line 278; `parse_settings` line 328 |
-| `domain.py` | The rules brain: who is due, when, and message filling. No file or internet access, so it is easy to test. | `cycle_due` line 112; `classify` line 130 (due vs missed); `evaluate` line 141; `evaluate_scheduled` line 170; `render` line 229 |
-| `runner.py` | One sending cycle with all safety checks in order. | `MAX_ATTEMPTS` line 26; `BREAKER` line 27; `plan` line 88; `cycle` line 122 (clock check 130, hours 135, WhatsApp ready 146, daily cap 151, claim 171, send 176, record 180, safety stop 193) |
-| `store.py` | The sent-history database; the once-only guarantee. | `claim` line 73; `recover_pending` line 109; `resolve` line 118 |
-| `clock.py` | Compares the PC clock with internet time. | `TOLERANCE` (15 min) line 16; `check_clock` line 40 |
-| `sender.py` | The one place that touches WhatsApp. | `SELECTORS` line 21; `FakeSender` line 48; `WhatsAppWebSender` line 69; `connect` line 113; `ready` line 124; `send` line 138 (presses Enter at line 149) |
-| `controller.py` | The "manager": runs the background worker, decides when to start a cycle, reports status. | `Worker` line 43; `_do_cycle` line 98; **`_do_warmup` line 105** (opens WhatsApp automatically); `Controller` line 144; `start` line 157; `toggle` line 181; `tick` line 207; `_interval_seconds` line 236; `status` line 242 |
-| `gui.py` | The window itself. Deliberately thin: draws, forwards clicks. | buttons lines 59-67; tabs 72-99; `on_toggle` 108; `on_send_missed` 118; `on_resolve` 129; 1-second timer `_tick` 170 |
-| `template.py` | Builds the starter and demo Excel files, including sample messages, rules, settings, help text. | `RULES` line 19; `MESSAGES` line 39; `SETTINGS` line 55; `build_workbook` line 114 |
-
-### 8.3 Where files live on the PC (not in the app folder)
-`%LOCALAPPDATA%\FollowUpDesk\` (paste into File Explorer):
-- `app.json`: the chosen Excel path and ON/OFF
-- `state.db`: the sent-history log. **Back this up weekly with the Excel file.**
-- `wa-profile\`: the saved WhatsApp login. **Treat as a password: never copy, sync or share it.**
-- `logs\app.log`: activity log (masked numbers, no message text)
-
-### 8.4 If WhatsApp changes its page and sending stops
-Edit `SELECTORS` in `sender.py` line 21. Nothing else depends on the page layout.
-
-### 8.5 Changing things without code
 | I want to... | Do this |
 |---|---|
-| New kind of message | Add a row to **Messages** and one to **Rules** (or **Scheduled**) |
-| Use a new customer detail | Add a column to **Customers**; use `{column_name}` in a message |
-| Change timing or limits | Edit **Settings** or the rule's `offset_days` / `grace_days` |
-| Stop messaging someone | Set their `status` to **Opted-out** |
+| Change a message's wording | See [section 8](#8-writing-your-messages). |
+| Stop the adults' 1st follow-up | Rules sheet: set `enabled` to **No** on row F1. |
+| Stop the adults' 2nd follow-up | Rules sheet: set `enabled` to **No** on row F3. |
+| Stop a child's check-ups | Rules sheet: set `enabled` to **No** on rows K1 to K6 (or only the ones you want to stop). Rows F2 and F4 are old and stay **No**. |
+| Change the sending hours | Settings sheet: change `send_start` and `send_end`. |
+| Stop messaging someone | Opt-out sheet: add their phone number. |
 
----
+### Please do not
 
-## Part 9. Troubleshooting (read the banner first)
+- Rename or move either Excel file. If you must, click **Choose a different file** and pick it again.
+- Rename the sheets.
+- Delete rows on the Rules sheet. Set `enabled` to No instead.
+- Change the `id` or `series` columns on the Rules sheet.
 
-| Banner says... | Meaning | Do this |
+### The Rules sheet
+
+Each row is one message rule. These columns control timing:
+
+| Column | What it means | Delivered value |
 |---|---|---|
-| "Choose your customer file to begin." | No Excel file set. | Click **Choose a different file**. |
-| "WhatsApp is not connected..." | Logged out or QR expired. | Click **Connect WhatsApp**, scan the QR with the shop phone. |
-| "The PC clock differs from internet time..." | Windows date/time wrong. | Fix Date & Time in Windows settings. |
-| "Cannot verify the PC clock (no internet)..." | No internet. | Restore the connection. Sending resumes by itself. |
-| "Outside sending hours..." | Normal. | Nothing; it waits until the hours start. |
-| "Daily limit of 30 messages reached..." | Normal. | The rest go out tomorrow. |
-| "Stopped after 3 problems in a row..." | Something is wrong with WhatsApp or the numbers. | Check WhatsApp and the **Activity** tab, then TURN OFF and ON. |
-| "The data file cannot be read right now." | File locked or half-saved. | Close it in Excel; the app retries. |
-| "The browser could not be started..." | Edge missing or blocked. | Make sure Microsoft Edge is installed. |
-| "FollowUp Desk is already running" | A copy is already open. | Look for it in the taskbar. |
+| `due_column` | The column in your customer file that holds the follow-up date. | 1ST FOLLOW UP, 2ND FOLLOW UP |
+| `offset_days` | Days after DOC, used when the follow-up cell is empty. | 14 and 270 for adults, 180 to 1,080 for children |
+| `grace_days` | How many days late a message may still go out by itself. | 10 and 14 |
+| `enabled` | Yes to send this message, No to stop it. | Yes |
 
-| Situation | What to check |
+### The Settings sheet
+
+| Setting | Delivered value | What it means |
+|---|---|---|
+| `shop_name` | (you type it) | Your shop name, used as `{shop_name}`. **Nothing is sent while it is empty.** |
+| `consent_basis` | collected in store | Records how customers agreed to be contacted (PDPA). |
+| `timezone` | Asia/Kuala_Lumpur | The shop's time zone. Dates stay right even if the PC's time zone is wrong. |
+| `send_start` | 09:00 | Messages are only sent from this time... |
+| `send_end` | 22:00 | ...until this time. |
+| `max_per_day` | 30 | The most messages in one day. The rest wait until tomorrow. |
+| `batch_size` | 5 | The most messages in one check. |
+| `gap_min_seconds` | 30 | The shortest pause between two messages. |
+| `gap_max_seconds` | 90 | The longest pause between two messages. |
+| `check_every_minutes` | 5 | How often the app looks for messages that are due. |
+| `country_code` | 60 | Added to numbers that start with 0. 60 is Malaysia. |
+| `missed_visible_days` | 30 | How long a missed message stays on the Missed tab. |
+| `start_date` | your go-live date | Nothing due before this date is ever sent. |
+| `shop_phone` | (blank) | Optional. The shop's own WhatsApp number. Use the owner's own WhatsApp number (the owner then notifies themselves). Used for **Send me a test** and for a **daily summary** (counts only, no names) in the last hour of sending; if it fails it is tried once more. The same summary is shown at the top of the **Activity** tab, even when this is blank. **If the summary does not arrive one evening, the app or the PC was not running: open FollowUp Desk.** |
+| `approve_first_day` | Yes | Yes = until the first message has really gone out, each day's messages wait for **Approve today's messages** on Due now. No = send without asking. |
+| `child_item_types` | KID | The word in ITEM TYPE that marks a child's collection. Several words: separate them with commas. Data check lists every item type and marks the ones that count as a child. |
+| `col_customer_type` | CUSTOMER TYPE | Optional. If you add a column with this heading to the customer file and type ADULT or KID in a row, that decides for the row, whatever ITEM TYPE says. Leave the column out if you do not need it. |
+| `future_days_allowed` | 60 | A DOC further ahead than this is treated as a typo. |
+| `customer_sheet` | (blank) | Blank means read every sheet with the right headings. Or type one sheet's name. |
+
+The settings starting with `col_` hold your customer file's headings: `col_date` is DOC, `col_name` is NAME, and so on. Change them only if a heading is ever renamed.
+
+[Back to contents](#contents)
+
+---
+
+## 10. Troubleshooting
+
+Start with the banner, or the latest notice in the footer. It always says what the app is waiting for.
+
+### Messages you may see
+
+**When opening the app**
+
+| You see | What to do |
 |---|---|
-| A customer did not get a message | **Data check** tab (an error on their row?), consent = Yes, status = Active, valid phone, the date column filled, **Activity** tab. |
-| A message did not send at the scheduled time | Is the app ON? Inside sending hours? Clock OK? WhatsApp connected? `enabled = Yes` on that row? `send_date` correct? |
-| A message appears under **Missed** | It was later than `grace_days`. Send it from the tab if still useful, or ignore it (it disappears after `missed_visible_days`). |
-| "CHECK THE CHAT" lines | See Part 5. |
-| Want to preview what would be sent on a date | Developer command: `python -m followup_desk --check "file.xlsx" --date 2026-12-25` (no WhatsApp involved). |
+| "FollowUp Desk is not set up on this PC yet" | Run `install.bat`. See [section 4, step 3](#a-install-the-app-about-15-minutes). |
+| "FollowUp Desk could not start" | Restart the PC and try again. If it still fails, contact support and send `technical.log`. |
+| "FollowUp Desk is already running on this PC" | It is already open. Find it on the taskbar. |
+| "The app seems stuck: a check has not finished for a long time" | WhatsApp Web or Edge stopped responding. Close FollowUp Desk and open it again. Nothing is sent twice: a message that was being sent shows as CHECK THE CHAT. |
+
+**About your files**
+
+| You see | What to do |
+|---|---|
+| "Choose your customer file to begin" | Click **Choose a different file** and pick FOLLOW UP.xlsx. |
+| "Setting 'shop_name' is empty" | Click **Open Messages & Settings**, type the shop name, and save. |
+| "The messages and settings file ... was not found" | The settings file was moved, renamed or deleted. Put it back next to FOLLOW UP.xlsx. Or pick the customer file again to make a new one. |
+| "The data file cannot be read right now" | The file is open and locked. Close it in Excel. The app tries again within 5 minutes. |
+| "The data file could not be opened. It may be half-saved or damaged" | Open the file in Excel and save it again. |
+
+**About WhatsApp**
+
+| You see | What to do |
+|---|---|
+| "WhatsApp is not connected" | Reconnect. See [Task 8](#task-8-reconnect-whatsapp). |
+| "...the QR code was not scanned within 3 minutes, or the WhatsApp window was closed" | Click **Connect WhatsApp** again. Keep the Edge window open while you scan. |
+| "Microsoft Edge could not be opened for WhatsApp Web" | Restart the PC. If it still fails, run `install.bat` again. It checks Edge. |
+| "Stopped after 3 problems in a row" | Check the shop phone and the Activity tab. Then click Turn OFF and Turn ON. |
+
+**About time and limits**
+
+| You see | What to do |
+|---|---|
+| "Cannot verify the PC clock (no internet)" | Reconnect to the internet. Sending starts again by itself. |
+| "The PC clock differs from internet time" | In Windows Settings, open **Time & language** and turn on **Set time automatically**. |
+| "Outside sending hours" | Nothing. This is normal outside 09:00 to 22:00. |
+| "Daily limit of 30 messages reached" | Nothing. The rest go out tomorrow. |
+
+**Anything else**
+
+| You see | What to do |
+|---|---|
+| "Something went wrong while ..." | The app carries on by itself. If it keeps happening, contact support and send `technical.log`. |
+
+### A customer did not get a message
+
+Check these, in order:
+
+1. Is the app ON, with a green banner?
+2. Is the customer's row on the **Data check** tab?
+3. Is their number on the **Opt-out** sheet?
+4. Was their follow-up due before your `start_date`?
+5. What does the **Activity** tab say for their name? Or the log, for their receipt number?
+
+### Reading the log
+
+Click **Open log**. The log is a diary of what the app did, with the newest line at the bottom.
+
+```
+16 Nov 2026 09:58  Opening FollowUp Desk.
+16 Nov 2026 09:58  FollowUp Desk started.
+16 Nov 2026 09:58  Waiting: Outside sending hours (09:00 to 22:00). Waiting until they start.
+16 Nov 2026 09:00  Ready again: sending is running normally.
+16 Nov 2026 10:00  Sent: '2nd follow-up, 270 days after collection (adults)' to customer 1234 (6013****995).
+16 Nov 2026 10:01  NOT sent: '1st follow-up, 14 days after collection (adults)' to customer 1301 (6011****567). The chat did not open (invalid number, or WhatsApp not ready)
+```
+
+| A line starting with | Means |
+|---|---|
+| Sent | The message went out. |
+| NOT sent | It did not go out. The reason follows. The app tries again, up to 3 times in all. |
+| CHECK THE CHAT | The app is not sure. See [Task 5](#task-5-answer-a-check-the-chat-line). |
+| Waiting | Sending is paused, and why. This is written once, not every 5 minutes. |
+| Ready again | The wait is over. |
+| Something went wrong | An unexpected problem. The app carries on. If it keeps happening, contact support. |
+
+Good to know:
+
+- The log shows customers by **receipt number** (OR NO) and a hidden-digit phone number. It never holds names or message text.
+- The Activity tab in the window does show names.
+- Some lines end with "(technical details for support: technical.log)". That file sits next to the log and is for the developer. Send it if support asks.
+- The logs are in `%LOCALAPPDATA%\FollowUpDesk\logs`. Paste that into the File Explorer address bar to open the folder.
+
+[Back to contents](#contents)
 
 ---
 
-## Part 10. Honest limits
+## 11. What happens when things go wrong
 
-- **Unofficial WhatsApp route.** The number may be restricted or banned, and a WhatsApp page change may break sending until `SELECTORS` is updated.
-- **Not tested while logged in to live WhatsApp Web.** Tests used a mock chat page; the browser tests are skipped on machines without Chromium. Edge was confirmed to open WhatsApp Web and show the QR code, but a real send was not. Test with your own number first.
-- **Checked on Windows on 2026-11-01:** the window opens and works (TURN ON sent the demo messages and the tables updated), and the Startup-shortcut logic works. `install.bat` as a whole was not run. Full results and the deployment verdict are in `docs/EVALUATION.md`.
-- **The PC must be on, logged in and online** for messages to go out. If it was off, messages within `grace_days` catch up; later ones appear on **Missed**.
-- **Timing precision:** up to about 5 minutes after the chosen time (`check_every_minutes`).
-- **Size:** comfortable up to about 20,000 customers in Excel.
-- **Not a chat tool.** Customers reply into the normal WhatsApp chat, which staff read on the phone.
+The app follows one rule: **when in doubt, it does not send, and it tells you why.**
+
+A late message can be sent later. A wrong or double message cannot be taken back.
+
+Every case below was tested on a copy of the shop's real customer file.
+
+### Everyday situations: nothing to do
+
+| Situation | What the app does |
+|---|---|
+| A normal day | Sends each due message once, between 09:00 and 22:00, with pauses between messages. |
+| More than 30 messages due in a day | Sends 30. The rest go out the next day, still on time. |
+| Staff sort, filter or insert rows | Nothing changes. Nobody gets a second message. |
+| The same order is typed on several rows | The customer gets one message. |
+| A customer collects again | The new collection gets its own two follow-ups. |
+| ITEM TYPE is corrected to KID after a message | No repeat message. |
+| FOLLOW UP.xlsx is open in Excel, or half-saved | That check is skipped. The next one carries on. |
+| The PC or app was off for a few days | Catches up by itself, within the late allowance. |
+| Two copies of the app are opened | The second one refuses to start. |
+
+### Situations that need a quick look
+
+| Situation | What the app does | What you do |
+|---|---|---|
+| A missing or wrong phone number, or a mistyped date | Skips that row and lists it on Data check. Everyone else is unaffected. | Correct the row. See [Task 4](#task-4-fix-a-row-listed-on-data-check). |
+| A mobile number with a digit too many or too few | Lists a warning on Data check. The message will probably fail. | Check the number with the customer. |
+| No internet, or the PC clock is wrong | Sends nothing. The banner says why. | Fix the internet or the clock. |
+| WhatsApp is logged out | Sends nothing, and marks nothing as sent. | Reconnect. See [Task 8](#task-8-reconnect-whatsapp). |
+| A number is not on WhatsApp | Tries 3 times, then lists it on Data check. | Contact the customer another way. |
+| 3 send problems in a row | Pauses sending. | Check the phone, then Turn OFF and ON. |
+| The PC was off for a long time | Puts late messages on the Missed tab. It never sends them unexpectedly. | Optional. See [Task 7](#task-7-send-late-missed-messages). |
+| A power cut in the middle of sending | Marks that one message CHECK THE CHAT. It never resends it blindly. | See [Task 5](#task-5-answer-a-check-the-chat-line). |
+| A customer's phone number is corrected after a message | Treats it as a new customer, so that follow-up may be sent again. | Avoid changing numbers within 2 weeks of a follow-up. |
+| WhatsApp restricts the number, or changes its page | Messages fail, and the banner shows it. Nothing is lost. | Contact support. |
+| The app crashes | It opens again the next time Windows starts. | Restart the PC, or use the desktop shortcut. |
+
+[Back to contents](#contents)
 
 ---
 
-## Part 11. Glossary
+## 12. Looking after it
+
+This takes about five minutes a week.
+
+| How often | What to do |
+|---|---|
+| Every morning | Look at the banner. See [Task 1](#task-1-the-morning-look). |
+| Every week | Back up three files (see below). |
+| Every week | Look at the Data check tab, and correct any listed rows. |
+| Every month | Let Windows install its updates, then restart the PC. |
+
+### The weekly backup
+
+Copy these three files to a USB drive or the shop's backup:
+
+1. **FOLLOW UP.xlsx**
+2. **FollowUp Settings.xlsx**
+3. **state.db**, the app's memory of what it has sent. It is in `%LOCALAPPDATA%\FollowUpDesk`. Paste that into the File Explorer address bar to find it.
+
+The app also keeps a daily copy of `state.db` by itself (made when it opens and at the first check of each day): the last 7 days, in `%LOCALAPPDATA%\FollowUpDesk\backup` (named `state-YYYY-MM-DD.db`). These copies stay on the same PC, so they do not replace the weekly copy to a USB drive.
+
+**If `state.db` is lost or damaged:** close the app, copy the newest `state-YYYY-MM-DD.db` from the `backup` folder into `%LOCALAPPDATA%\FollowUpDesk`, rename it to `state.db`, and open the app again. Messages sent after that copy was made are not in it: check the Activity tab against WhatsApp for that day.
+
+### Important
+
+- **Never delete `state.db` on the shop PC.** Without it, the app forgets who already got which message. (`Remove FollowUp Desk.bat` asks before deleting it.)
+- **Keep the folder `%LOCALAPPDATA%\FollowUpDesk\wa-profile` private.** It is the PC's WhatsApp login. Never copy, email or sync it.
+- **Protect the PC** with a Windows password. If possible, also turn on BitLocker drive encryption.
+
+### Moving to a new PC
+
+1. Install the app on the new PC, as in [section 4](#4-setting-it-up-on-the-shop-pc).
+2. Copy across the two Excel files and `state.db`.
+3. Pick the customer file again, and scan the QR code once.
+
+Do not copy the `wa-profile` folder.
+
+### Growth
+
+- Today's file has about 1,600 rows. The app reads it in under a second.
+- A copy grown to 50,000 rows was tested. A full check took about 5 seconds.
+- The daily limit of 30 messages sets the pace, not the file size. On the shop's data, that is about 2 messages a day on average.
+
+### Privacy
+
+- `state.db` holds no names, phone numbers or message text. It only holds scrambled codes, dates and results.
+- The log shows receipt numbers and partly hidden phone numbers only.
+
+[Back to contents](#contents)
+
+---
+
+## 13. Go-live checklist
+
+
+- [ ] The owner has read [section 2](#2-must-knows-before-you-go-live) and accepted the WhatsApp risk in writing.
+- [ ] A separate WhatsApp number has been decided.
+- [ ] `install.bat` has been run, with "Start with Windows" answered **Y**.
+- [ ] The demo has been seen.
+- [ ] WhatsApp is linked by QR code.
+- [ ] A test message was received on our own number, and the wording is approved.
+- [ ] The real FOLLOW UP.xlsx is connected.
+- [ ] `shop_name` and `start_date` are set.
+- [ ] The Data check tab has been reviewed.
+- [ ] The app is TURNED ON, and the first day was watched.
+- [ ] The PC was restarted once, and the app reopened by itself, still ON.
+- [ ] A weekly backup is arranged, and the PC has a Windows password.
+- [ ] Staff have been shown sections [6](#6-the-window-explained), [7](#7-everyday-tasks) and [10](#10-troubleshooting).
+- [ ] Support contact (name, phone, hours): ______________________
+
+[Back to contents](#contents)
+
+---
+
+## Glossary
 
 | Word | Meaning |
 |---|---|
-| **Consent** | The customer agreed to be messaged. Without Yes, nothing is ever sent. |
-| **Opted-out** | A customer who asked to stop. |
-| **Grace days** | How many days late a message may still be sent automatically. |
-| **Missed** | Due earlier but too late for automatic sending; waits for your decision. |
-| **Ledger / log** | The private memory of what has been sent (`state.db`). |
-| **Pending / Sent / Failed / Uncertain** | The four states a message goes through. Uncertain means "check the chat". |
-| **Placeholder** | A `{name}`-style gap in a message that is filled in per customer. |
-| **Baseline** | The day the app first ran; nothing older is ever sent. |
-| **Batch** | The small group of messages sent per check. |
-| **Circuit breaker** | The automatic stop after 3 problems in a row. |
-| **QR code** | The square code on WhatsApp Web that you scan with the shop phone to log in. |
+| Batch | The up to 5 messages sent in one check. |
+| CHECK THE CHAT | The app is not sure a message went out. You check and confirm. |
+| Data check | The tab that lists rows the app cannot use. |
+| DOC | Date of Collection. Follow-ups are counted from it. |
+| Follow-up | The one message sent on a follow-up date. |
+| Grace days (late allowance) | How many days late a message may still go out by itself. After that it moves to Missed. |
+| Log | The app's diary: `app.log` in plain English, `technical.log` for support. |
+| Missed | A message that was due, but is now too late to send by itself. It waits for your decision. |
+| Opt-out | A phone number that must never get a message again. |
+| OR NO | The receipt number. The log uses it to identify a customer. |
+| QR code | The square code on WhatsApp Web. You scan it with the shop phone to log in. |
+| state.db (send history) | The app's private record of what it has sent. Never delete it. |
+
+[Back to contents](#contents)

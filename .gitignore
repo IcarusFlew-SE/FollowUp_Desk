@@ -5,3 +5,8 @@ __pycache__/
 *.db
 *.log
 dist/
+.claude
+/client-data
+wa-profile/
+CLAUDE.md
+CLAUDE.local.md

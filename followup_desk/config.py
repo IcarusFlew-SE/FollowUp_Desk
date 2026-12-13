@@ -1,6 +1,7 @@
 """Where the app keeps its own files, and its small saved configuration."""
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import logging.handlers
@@ -41,14 +42,37 @@ class AppConfig:
         os.replace(temp, target)    # atomic: a power cut can never leave a half-written file
 
 
+class PlainFormatter(logging.Formatter):
+    """For app.log, which the shop may read: a date, then one plain sentence. No levels, no program code."""
+
+    def __init__(self) -> None:
+        super().__init__("%(asctime)s  %(message)s", datefmt="%d %b %Y %H:%M")
+
+    def format(self, record: logging.LogRecord) -> str:
+        quiet = copy.copy(record)                         # the traceback goes to technical.log only
+        quiet.exc_info = quiet.exc_text = quiet.stack_info = None
+        text = super().format(quiet)
+        if record.exc_info or record.levelno >= logging.WARNING:
+            text += "  (technical details for support: technical.log)"
+        return text
+
+
 def setup_logging(folder: Path) -> None:
+    """Two files in <folder>/logs: app.log in plain English for the shop, technical.log with full details
+    (program errors and their tracebacks) for whoever supports the app."""
     logs = folder / "logs"
     logs.mkdir(exist_ok=True)
-    handler = logging.handlers.RotatingFileHandler(logs / "app.log", maxBytes=1_000_000,
-                                                   backupCount=5, encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(message)s"))
+    plain = logging.handlers.RotatingFileHandler(logs / "app.log", maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+    plain.setFormatter(PlainFormatter())
+    technical = logging.handlers.RotatingFileHandler(logs / "technical.log", maxBytes=1_000_000, backupCount=3,
+                                                     encoding="utf-8")
+    technical.setLevel(logging.WARNING)
+    technical.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
     root = logging.getLogger("followup")
     root.setLevel(logging.INFO)
-    root.addHandler(handler)
+    root.addHandler(plain)
+    root.addHandler(technical)
     if sys.stderr is not None:
-        root.addHandler(logging.StreamHandler())
+        console = logging.StreamHandler()
+        console.setFormatter(PlainFormatter())
+        root.addHandler(console)

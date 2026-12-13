@@ -147,7 +147,9 @@ def test_worker_start_failure_is_surfaced_not_swallowed(demo_xlsx, tmp_path):
     controller = Controller(AppConfig(workbook=str(demo_xlsx)), worker, events)
     controller.start()
     settle(controller, lambda: controller.fatal is not None)
-    assert controller.status()[0] == "error" and "no browser" in controller.status()[1]
+    level, text = controller.status()
+    assert level == "error" and "could not start" in text
+    assert "no browser" not in text and "RuntimeError" not in text      # plain words, not program internals
 
 
 def test_turning_on_opens_whatsapp_by_itself_and_reports_a_problem(app):
@@ -174,3 +176,30 @@ def test_app_restored_as_on_warms_up_whatsapp_at_start(demo_xlsx, tmp_path):
         settle(controller, lambda: controller.snapshot is not None and ready_calls)
     finally:
         controller.shutdown()
+
+
+def test_worker_saves_a_copy_of_the_send_history_at_start(app, tmp_path):
+    controller, _, _ = app
+    settle(controller, lambda: controller.snapshot is not None)
+    assert [p.name for p in (tmp_path / "backup").glob("state-*.db")] == ["state-2026-10-14.db"]
+
+
+def test_a_check_that_never_finishes_is_reported_as_stuck_then_clears(app):
+    import threading
+    controller, clock, senders = app
+    settle(controller, lambda: controller.snapshot is not None)
+    release = threading.Event()
+    original = senders[0].send
+    senders[0].send = lambda phone, text: release.wait(10) and original(phone, text)
+    controller.toggle()
+    settle(controller, lambda: controller.busy)
+    clock.t += 60
+    controller.tick()
+    assert not controller.stuck and controller.status()[0] == "ok"
+    clock.t += 20 * 60                       # batch 5 x (0 s gap + 120 s) + 600 s = 20 minutes
+    controller.tick()
+    level, text = controller.status()
+    assert controller.stuck and level == "error" and "Close FollowUp Desk" in text
+    release.set()
+    settle(controller, lambda: idle(controller))
+    assert not controller.stuck and controller.status()[0] == "ok"

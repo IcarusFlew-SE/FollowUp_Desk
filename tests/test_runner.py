@@ -57,6 +57,18 @@ def test_missed_messages_wait_for_the_client_and_then_go_once(demo_xlsx, make_ru
     assert runner.cycle(book, NOW, include_missed=True).sent == 0
 
 
+def test_send_missed_click_sends_the_missed_messages_before_due_ones(demo_xlsx, make_runner):
+    """Regression: with more due items than the batch size, one click used to send none of the missed ones."""
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = with_settings(load_book(demo_xlsx), batch_size=1)
+    plan = runner.plan(book, NOW)
+    assert plan.due and plan.missed
+    missed_text = plan.missed[0].text
+    runner.cycle(book, NOW, include_missed=True)
+    assert [t for _, t in sender.sent] == [missed_text]
+
+
 def test_pc_off_for_ten_days_catches_up_inside_grace_but_never_resends_old_items(demo_xlsx, make_runner):
     sender = FakeSender()
     runner, _ = make_runner(sender)

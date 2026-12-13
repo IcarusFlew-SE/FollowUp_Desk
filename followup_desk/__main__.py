@@ -32,6 +32,7 @@ LOCK_PORT = 47653   # held for as long as the app runs; stops two copies sending
 
 
 def check(path: Path, on: str | None) -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # emoji in messages crashed a redirected (cp1252) output
     book = load_book(path, date.fromisoformat(on) if on else None)
     for reason in book.fatal:
         print("FATAL:", reason)
@@ -47,7 +48,11 @@ def check(path: Path, on: str | None) -> int:
     print(f"{len(book.customers)} customers, {len(book.rules)} active rules, {len(book.scheduled)} scheduled, "
           f"{len(book.messages)} messages; "
           f"evaluated for {plan.today}")
-    for issue in book.issues:
+    levels = [i.level for i in book.issues]
+    print(f"  Data check: {levels.count('error')} cannot be messaged until corrected, "
+          f"{levels.count('warning')} to double-check, {levels.count('info')} notes")
+    order = {"error": 0, "warning": 1, "info": 2}
+    for issue in sorted(book.issues, key=lambda i: order.get(i.level, 3)):
         print(f"  {issue.level.upper():8} {issue.where}: {issue.text}")
     for title, items in (("DUE", plan.due), ("MISSED", plan.missed)):
         for p in items:
@@ -65,7 +70,7 @@ def run(demo: bool) -> int:
         shutil.rmtree(folder, ignore_errors=True)       # a demo always starts fresh
         folder.mkdir(parents=True)
     setup_logging(folder)
-    log.info("starting%s", " (demo)" if demo else "")
+    log.info("Opening FollowUp Desk%s.", " DEMO (made-up customers, nothing is really sent)" if demo else "")
 
     lock = socket.socket()
     try:
@@ -89,7 +94,8 @@ def run(demo: bool) -> int:
         net_time = fetch_network_time
 
     events: queue.Queue = queue.Queue()
-    worker = Worker(folder / "state.db", cfg.workbook, sender_factory, net_time, events)
+    worker = Worker(folder / "state.db", cfg.workbook, sender_factory, net_time, events,
+                    first_day_approval=not demo)          # the demo sends nothing, so it needs no approval
     controller = Controller(cfg, worker, events)
 
     from .gui import run_gui
@@ -105,7 +111,23 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.check:
         return check(Path(args.check), args.date)
-    return run(args.demo)
+    try:
+        return run(args.demo)
+    except Exception:
+        # Started with pythonw there is no console, so an error would otherwise vanish silently.
+        log.exception("FollowUp Desk could not start")
+        try:
+            import tkinter as tk
+            from tkinter import messagebox
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror("FollowUp Desk could not start",
+                                 "FollowUp Desk could not start.\n\nPlease restart the PC and try again. If it still "
+                                 "does not start, contact support and mention the file technical.log in "
+                                 f"{data_dir() / 'logs'}.")
+        except Exception:
+            pass
+        return 1
 
 
 if __name__ == "__main__":

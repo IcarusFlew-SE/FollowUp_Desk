@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import logging
 import random
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from threading import Event
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -19,11 +20,13 @@ from .clock import check_clock
 from .domain import Due, DueState, MissingValue, evaluate, evaluate_scheduled, mask_phone, render
 from .sender import Outcome, SendResult, Sender
 from .store import Store
-from .workbook import Book
+from .workbook import Book, normalize_phone
 
 log = logging.getLogger("followup")
 
-MAX_ATTEMPTS = 3   # a message that failed this many times is given up on (and shown to the client)
+_OUTCOME_WORDS = {Outcome.SENT: "Sent", Outcome.FAILED: "NOT sent",
+                  Outcome.UNCERTAIN: "CHECK THE CHAT, not sure it was sent"}
+MAX_ATTEMPTS = 3  # a message that failed this many times is given up on (and shown to the client)
 BREAKER = 3        # consecutive failures that stop a cycle
 
 
@@ -67,6 +70,29 @@ class CycleReport:
         return f"{text}. {self.aborted}" if self.aborted else text
 
 
+def is_no(value: str) -> bool:
+    return str(value).strip().lower() in ("no", "n", "false", "off", "0")
+
+
+def shop_phone(book: Book) -> str | None:
+    """The shop's own WhatsApp number (setting shop_phone) for test messages and the daily summary; None = off."""
+    s = book.settings
+    return normalize_phone(s.extra.get("shop_phone", ""), s.country_code) if s else None
+
+
+def summary_text(day: date, counts: Counter, missed: int, problems: int) -> str:
+    """Counts only: no customer names or numbers ever leave in a summary."""
+    lines = [f"FollowUp Desk, {day:%a %d %b %Y}:",
+             f"{counts['sent']} sent, {counts['failed']} not sent (retried later), "
+             f"{counts['uncertain']} to check in the Activity tab."]
+    if missed:
+        lines.append(f"{missed} missed: see the Missed tab.")
+    if problems:
+        lines.append(f"{problems} customer row(s) need fixing: see the Data check tab.")
+    lines.append("No summary one evening means the app or the PC was not running: open FollowUp Desk on the shop PC.")
+    return "\n".join(lines)
+
+
 def _wait(seconds: float, stop: Event | None) -> bool:
     """Sleep that wakes immediately when the client turns the app OFF. True = stop requested."""
     if stop is None:
@@ -79,8 +105,9 @@ def _wait(seconds: float, stop: Event | None) -> bool:
 class Runner:
     def __init__(self, store: Store, sender: Sender, net_time: Callable[[], datetime | None],
                  sleep: Callable[[float, Event | None], bool] = _wait,
-                 rng: random.Random | None = None):
+                 rng: random.Random | None = None, first_day_approval: bool = False):
         self.store, self.sender, self.net_time = store, sender, net_time
+        self.first_day_approval = first_day_approval     # the real app: True; tests and the demo: False
         self.sleep = sleep
         self.rng = rng or random.Random()
 
@@ -91,16 +118,13 @@ class Runner:
         local = now_utc.astimezone(ZoneInfo(s.timezone))
         today = local.date()
         start = s.start_date or self.store.baseline(today)
-        blocked_rows, failures = self.store.state()
-        # The ledger holds one row per (customer, rule id, period). A message counts as already sent
-        # when ANY rule of its series was sent, e.g. the adult wording before ITEM TYPE became KID.
-        series_of = {r.id: r.ledger_series for r in book.rules}
-        blocked = {(c, series_of.get(r, r), p) for c, r, p in blocked_rows}
+        blocked, failures = self._blocked(book)
         plan = Plan(today)
         items = (evaluate(book.customers, book.rules, today, start, s.missed_visible_days)
                  + evaluate_scheduled(book.customers, book.scheduled, local, start, s.missed_visible_days))
         seen: set[tuple[str, str, str]] = set()
-        for item in sorted(items, key=lambda d: (d.due_date, d.customer.id, d.rule.id)):
+        # follow-ups first: a big scheduled broadcast must never push a follow-up into Missed
+        for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.due_date, d.customer.id, d.rule.id)):
             ledger = self.store.ledger_id(item.customer.key)
             key = (ledger, item.rule.ledger_series, item.period_key)
             if key in blocked or key in seen:
@@ -118,13 +142,91 @@ class Runner:
                 plan.missed.append(planned)
         return plan
 
+    def _blocked(self, book: Book) -> tuple[set[tuple[str, str, str]], Counter]:
+        """Ledger keys that count as already sent, in flight or needing a check, and the failure counts.
+        The ledger holds one row per (customer, rule id, period). A message counts as already sent when ANY rule
+        of its series was sent (even a switched-off one), e.g. the adult wording before ITEM TYPE became KID."""
+        blocked_rows, failures = self.store.state()
+        series_of = {**book.series, **{r.id: r.ledger_series for r in book.rules}}
+        return {(c, series_of.get(r, r), p) for c, r, p in blocked_rows}, failures
+
+    def upcoming(self, book: Book, now_utc: datetime, days: int = 14) -> list[tuple[date, Planned]]:
+        """What becomes due on each of the next `days` days (read-only; nothing already sent is listed)."""
+        s = book.settings
+        assert s is not None
+        zone = ZoneInfo(s.timezone)
+        today = now_utc.astimezone(zone).date()
+        start = s.start_date or self.store.baseline(today)
+        blocked, _ = self._blocked(book)
+        out: list[tuple[date, Planned]] = []
+        seen: set[tuple[str, str, str]] = set()
+        for n in range(1, days + 1):
+            day = today + timedelta(days=n)
+            items = [d for d in evaluate(book.customers, book.rules, day, start, 0) if d.due_date == day]
+            items += [d for d in evaluate_scheduled(book.customers, book.scheduled,
+                                                    datetime.combine(day, time(23, 59), zone), start, 0)
+                      if d.due_date == day]
+            for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.customer.id, d.rule.id)):
+                key = (self.store.ledger_id(item.customer.key), item.rule.ledger_series, item.period_key)
+                if key in blocked or key in seen:
+                    continue
+                seen.add(key)
+                planned = self._build(book, item)
+                if not planned.problem:
+                    out.append((day, planned))
+        return out
+
     @staticmethod
     def _build(book: Book, item: Due) -> Planned:
         values = {**book.settings.extra, **item.customer.text}  # type: ignore[union-attr]
         try:
-            return Planned(item, render(book.messages[item.rule.message], values), None)
+            titled = not is_no(values.get("title_names", "yes"))
+            return Planned(item, render(book.messages[item.rule.message], values, titled), None)
         except MissingValue as exc:
             return Planned(item, None, f"'{exc.key}' is empty for this customer")
+
+    # -- first-day approval (N1) and the shop's own number (N2, N4) ---------------------------
+    def approval_needed(self, book: Book, now_utc: datetime) -> bool:
+        """Until the first message has really been sent, each day's sending waits for a click on 'Approve'."""
+        s = book.settings
+        if not self.first_day_approval or s is None or is_no(s.extra.get("approve_first_day", "yes")):
+            return False
+        day = now_utc.astimezone(ZoneInfo(s.timezone)).date().isoformat()
+        return not self.store.has_sent() and self.store.meta("approved_day") != day
+
+    def approve(self, book: Book, now_utc: datetime) -> None:
+        s = book.settings
+        assert s is not None
+        self.store.set_meta("approved_day", now_utc.astimezone(ZoneInfo(s.timezone)).date().isoformat())
+
+    def send_summary(self, book: Book, now_utc: datetime) -> bool:
+        """Once a day, in the last hour of sending hours, a count-only summary to the shop's own number.
+        A missing summary one evening is the alarm that the app or the PC was not running (R1).
+        The text is also kept (meta summary_text) for the window, with or without a shop_phone."""
+        s = book.settings
+        if s is None:
+            return False
+        local = now_utc.astimezone(ZoneInfo(s.timezone))
+        day = local.date().isoformat()
+        hour_before = (datetime.combine(local.date(), s.send_end) - timedelta(hours=1)).time()
+        if not (max(s.send_start, hour_before) <= local.time() < s.send_end) or self.store.meta("summary_day") == day:
+            return False
+        if not check_clock(now_utc, self.net_time()).ok:
+            return False
+        plan = self.plan(book, now_utc)
+        problems = sum(i.level == "error" for i in book.issues) + len(plan.problems)
+        text = summary_text(local.date(), self.store.day_counts(day), len(plan.missed), problems)
+        self.store.set_meta("summary_text", text)
+        phone = shop_phone(book)
+        if phone is None or self.sender.ready():
+            return False
+        self.store.set_meta("summary_day", day)          # before sending: a summary is never sent twice
+        result = self.sender.send(phone, text)
+        log.info("Daily summary to the shop's own number (%s): %s.", mask_phone(phone), result.outcome.value)
+        if result.outcome is Outcome.FAILED and self.store.meta("summary_retry") != day:
+            self.store.set_meta("summary_retry", day)    # definitely not sent: one more try at the next check
+            self.store.set_meta("summary_day", "")
+        return result.outcome is Outcome.SENT
 
     # -- one cycle ----------------------------------------------------------------------------
     def cycle(self, book: Book, now_utc: datetime, include_missed: bool = False,
@@ -147,8 +249,15 @@ class Runner:
             return report
 
         plan = self.plan(book, now_utc)
-        targets = plan.due + (plan.missed if include_missed else [])
+        # "Send these now..." (include_missed): the missed messages the client asked for go first; due ones
+        # would otherwise fill the batch and the click would send none of what it offered.
+        targets = (plan.missed + plan.due) if include_missed else plan.due
         if not targets:
+            return report
+
+        if self.approval_needed(book, now_utc):
+            report.blocked = (f"First day: check the {len(targets)} message(s) on the Due now tab, then click "
+                              "'Approve today's messages'.")
             return report
 
         problem = self.sender.ready()
@@ -182,12 +291,13 @@ class Runner:
                 continue                       # lost a race: someone already claimed it
             try:
                 result = self.sender.send(item.customer.phone, planned.text or "")
-            except Exception as exc:           # unknown outcome: never assume it failed
-                log.exception("unexpected error while sending")
-                result = SendResult(Outcome.UNCERTAIN, f"Unexpected error: {type(exc).__name__}")
+            except Exception:                  # unknown outcome: never assume it failed
+                log.exception("Something unexpected happened while sending a message")
+                result = SendResult(Outcome.UNCERTAIN, "Something unexpected happened while sending. Check the chat.")
             self.store.finish(row, result.outcome.value, result.detail, now_utc)
-            log.info("%s customer=%s rule=%s phone=%s %s", result.outcome.value.upper(), item.customer.id,
-                     item.rule.id, mask_phone(item.customer.phone), result.detail)
+            log.info("%s: '%s' to customer %s (%s).%s", _OUTCOME_WORDS[result.outcome], item.rule.name,
+                     item.customer.id, mask_phone(item.customer.phone),
+                     f" {result.detail}" if result.outcome is not Outcome.SENT and result.detail else "")
 
             if result.outcome is Outcome.SENT:
                 report.sent += 1

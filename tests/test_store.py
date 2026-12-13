@@ -110,3 +110,24 @@ def test_a_database_with_history_from_before_the_key_keeps_its_ids(tmp_path):
     assert ("Pold", "r1", "once") in reopened.state()[0]
     assert sqlite3.connect(tmp_path / "old.db").execute(
         "SELECT value FROM meta WHERE key='ledger_secret'").fetchone() == ("",)
+
+
+def test_daily_backup_is_a_full_copy_made_once_a_day_and_only_seven_are_kept(tmp_path):
+    import sqlite3
+    from datetime import date, timedelta
+    store = Store(tmp_path / "state.db")
+    store.claim("c1", "r1", "once", date(2026, 10, 1), "2026-10-14", NOW)
+    folder = tmp_path / "backup"
+    (folder).mkdir()
+    (folder / "state-2026-01-01.tmp").write_bytes(b"half")              # an interrupted copy
+    copy = store.backup(folder, date(2026, 10, 14))
+    assert copy is not None and not list(folder.glob("*.tmp"))
+    check = sqlite3.connect(copy)
+    assert check.execute("SELECT COUNT(*) FROM sends").fetchone()[0] == 1
+    assert check.execute("SELECT value FROM meta WHERE key='ledger_secret'").fetchone()[0]
+    check.close()
+    assert store.backup(folder, date(2026, 10, 14)) is None             # once a day
+    for n in range(1, 10):
+        store.backup(folder, date(2026, 10, 14) + timedelta(days=n))
+    kept = sorted(p.name for p in folder.glob("state-*.db"))
+    assert len(kept) == 7 and kept[-1] == "state-2026-10-23.db"

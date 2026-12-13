@@ -29,7 +29,7 @@ from tests.test_sender_web import CHROMIUM, MockWhatsApp, server  # noqa: F401  
 
 # 14:30 shop time (UTC+8). The scheduled message is set for 15:30 the same day.
 START = datetime(2026, 10, 14, 6, 30, tzinfo=timezone.utc)
-SCHEDULED_TEXT = "Hi Aisha Karim, a quick notice from Demo Optical: [replace this sentence with your announcement]."
+SCHEDULED_TEXT = "Hi Aisha Karim, a quick notice from Demo Optical: this is an example, edit this sentence before you switch the row on."
 
 
 class SimClock:

@@ -13,14 +13,17 @@ import pytest
 
 from followup_desk.sender import Outcome, WhatsAppWebSender
 
-CHROMIUM = next(iter(glob.glob("/opt/pw-browsers/chromium-*/chrome-linux/chrome")), None)
+# Any Chromium-based browser will do: the Linux build-box path, or Microsoft Edge on the Windows PCs the app runs on.
+CHROMIUM = next(iter(glob.glob("/opt/pw-browsers/chromium-*/chrome-linux/chrome")
+                     + glob.glob(r"C:\Program Files*\Microsoft\Edge\Application\msedge.exe")), None)
 pytestmark = pytest.mark.skipif(CHROMIUM is None, reason="no Chromium available")
 
 CHAT = """<html><body><div id="pane-side">chats</div>
 <footer><div id="box" contenteditable="true"></div></footer>
 <script>
 const p = new URLSearchParams(location.search), box = document.getElementById('box');
-if (p.get('phone') !== '000') { box.innerText = p.get('text') || ''; } else { document.querySelector('footer').remove(); }
+if (p.get('phone') === '222') { box.innerText = 'an old draft'; }
+else if (p.get('phone') !== '000') { box.innerText = p.get('text') || ''; } else { document.querySelector('footer').remove(); }
 box.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   e.preventDefault();
@@ -97,11 +100,26 @@ def test_invalid_number_is_a_definite_failure_and_nothing_is_sent(sender):
     assert result.outcome is Outcome.FAILED and MockWhatsApp.log == []
 
 
+def test_different_text_in_the_box_is_never_sent(sender):
+    result = sender.send("222", "hello")
+    assert result.outcome is Outcome.FAILED and MockWhatsApp.log == []
+
+
 def test_a_send_that_never_completes_is_uncertain_and_the_draft_is_cleared(sender):
     result = sender.send("111", "hello")
     assert result.outcome is Outcome.UNCERTAIN and MockWhatsApp.log == []
     page = sender._page_obj
     assert page.inner_text('footer div[contenteditable="true"]').strip() == ""
+
+
+def test_no_internet_before_enter_is_a_definite_failure_not_uncertain(tmp_path):
+    s = WhatsAppWebSender(tmp_path / "profile", base_url="http://127.0.0.1:9", executable_path=CHROMIUM,
+                          headless=True, open_timeout_ms=3000, sent_timeout_ms=1500)   # port 9: nothing listens
+    try:
+        result = s.send("60133333333", "hello")
+    finally:
+        s.close()
+    assert result.outcome is Outcome.FAILED and "internet" in result.detail
 
 
 def test_closed_browser_window_is_reopened_automatically(sender):

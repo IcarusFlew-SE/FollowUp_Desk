@@ -1,29 +1,37 @@
-# FollowUp Desk
+﻿# FollowUp Desk
 
-Desktop app for a small optical shop: reads customers from an Excel file and automatically sends the shop's
-pre-typed WhatsApp messages (first-visit follow-up, check-up reminders to adults and to parents of children,
-birthday wishes with a voucher), each at most once per customer.
+Desktop app for a small optical shop: reads customers from the shop's Excel file and automatically sends the shop's
+pre-typed WhatsApp messages, each at most once per customer. Adults get two follow-ups (DOC + 14 and + 270 days),
+children six check-ups every 6 months for 3 years; adults are greeted Mr./Ms. from GENDER.
+The shop's file (`FOLLOW UP.xlsx`: DOC, NAME, CONTACT NO, ...) is read as it is and never modified.
 
-Documents (in `docs/`):
-- `GUIDE.md`: plain-language setup, daily use, troubleshooting and a map of the code. Start here if you are not technical.
-- `EVALUATION.md`: tested results, deployment-readiness verdict, ranked risks and the pilot plan.
-- `DESIGN.md`: the decisions, the risk of the free sending method, and the failure handling.
-- `verification/`: scripts that reproduce the checks in `EVALUATION.md`.
+## Documents (`docs/`)
 
-## Install (developer, once per client PC)
+| File | For | What |
+|---|---|---|
+| `GUIDE.md` | Owner, staff, installer | Setup, daily use, messages, settings, troubleshooting, go-live checklist |
+| `MAINTAINER.md` | Developer | Code map, support commands, known risks, replay recipe |
+| `DESIGN.md` | Developer, owner | Why it works this way: sending route and its risk, rules the code never breaks, failure handling, privacy |
+| `EVALUATION.md` | Everyone | Readiness verdict and test evidence |
+| `IMPLEMENTATION_PLAN.md` | Developer, owner | Pilot steps, open items, enhancements backlog, open questions |
+| `SYSTEM_REVIEW.md` | Developer, owner | Evaluation from architecture to UI and daily workflow, with questions for review |
+
+`CHANGELOG.md` (root) is the dated audit log.
+
+## Install (developer, once per shop PC)
+
+Step by step: `docs/GUIDE.md` section 4.
 1. Install Python 3.11+ (tick "Add to PATH"). Microsoft Edge must be present (default on Windows 10/11).
-2. Double-click `install.bat`.
-3. Double-click `Try Demo.bat` to see it working with made-up data (nothing is sent).
-4. Double-click `Start FollowUp Desk.bat`, create or pick the Excel file, click **Connect WhatsApp**, scan the QR code.
-5. Run the go-live checklist in `docs/DESIGN.md` section 11 before turning it ON.
+2. Double-click `install.bat` (checks Python and Edge, makes a desktop shortcut, asks about starting with Windows).
+3. `Try Demo.bat` shows it with made-up data (nothing is sent).
+4. Open **FollowUp Desk**, click **Connect WhatsApp**, scan the QR code, send yourself a test, then pick the shop's file.
+5. Run the go-live checklist (`docs/GUIDE.md` section 13) before turning it ON.
+6. `Remove FollowUp Desk.bat` removes the shortcuts (and, only if you confirm, the app's data on that PC).
 
 ## Developer commands
-    pip install -r requirements.txt -r requirements-dev.txt
-    python -m pytest                              # 100+ tests
-    python -m followup_desk --check "file.xlsx"   # validate a file, print what the rules produce
-    python -m followup_desk --check "file.xlsx" --date 2026-12-25
-    python -m followup_desk.template "FollowUp Data.xlsx"   # blank starter workbook
-    python -m followup_desk.template --for "FOLLOW UP.xlsx" # companion settings for the shop's own file
 
-The shop's own customer file (`FOLLOW UP.xlsx` layout: DOC, NAME, CONTACT NO, ...) is supported directly
-and is never modified; see `docs/GUIDE.md` 4.0 and `docs/DESIGN.md` 5.1.
+    venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+    venv\Scripts\python.exe -m pytest                                   # full suite, ~11 min
+    venv\Scripts\python.exe -m followup_desk --check "FOLLOW UP.xlsx" [--date 2026-12-25]   # never sends; prints personal data
+    venv\Scripts\python.exe -m followup_desk --demo
+    venv\Scripts\python.exe -m followup_desk.template --for "FOLLOW UP.xlsx"   # companion settings file

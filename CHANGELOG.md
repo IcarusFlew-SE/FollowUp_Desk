@@ -1,4 +1,4 @@
-# Changelog and audit log
+﻿# Changelog and audit log
 
 Format: newest first. Each entry records **Changed**, **Verified**, **Gaps** and **Questions** so that decisions
 and their evidence stay together. Companion documents: `docs/IMPLEMENTATION_PLAN.md` (phases), `docs/DESIGN.md`.
@@ -7,7 +7,211 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
-## [Unreleased] - 2026-11-11 (c): Open review items added to the Implementation Plan
+## [Unreleased] - 2026-12-13: Repository cleanup and worst-case audit
+
+### Changed
+- Real customer phone numbers and names in test fixtures, `workbook.py` docstrings, CHANGELOG and old plan text replaced
+  with made-up ones of the same shape (the three earlier commits were rewritten the same way).
+- `docs/archive/` removed (git history keeps old versions); `CLAUDE.md`, `CLAUDE.local.md`, `wa-profile/` git-ignored.
+- Dead `Due.ident` and an unused import removed; `template --for` without a file prints usage instead of creating a file
+  named `--for`; GUIDE's Data check example uses made-up counts; test counts unified.
+
+### Verified
+- 455 tests pass; no client phone number or name left in tracked files or history (local, count-only scan).
+
+### Gaps
+- Audit findings recorded as R19-R29 in `docs/IMPLEMENTATION_PLAN.md` section 4. Three are **High** (STATUS opt-out
+  covers one row only, opt-out sheet name variants ignored, lost `state.db` re-arms sends). None fixed yet.
+
+---
+
+## [Unreleased] - 2026-12-10 (c): Mr./Ms. greets with the first word of the name
+
+### Changed
+- With a title (GENDER M/F, adults), `{name}` is now the first word of NAME: "Mr. TAN", not "Mr. TAN AH KOW"
+  (`domain.short_name`, used by `titled_name` and by texts that place `{title}` themselves). An initial as first
+  word ("A. RAHMAN") keeps the full name. Blank/unknown gender, children, `title_names` = No and names that already
+  start with a title (DR, MRS, PN...) keep the full name with no added title.
+- Fixed: a text with `{title} {name}` and a name already starting with a title gave "Ms. DR. WONG"; `{title}` is now dropped.
+- Help text (`template.py`), `docs/GUIDE.md` updated. Ledger identity unchanged (message text only).
+
+### Gaps
+- First word is the family name only for surname-first names (Chinese). Malay names give the given name
+  ("Mr. MUHAMMAD", "Mr. ABDUL"), Indian/Western-order names the first name. Owner to confirm this is wanted.
+
+---
+
+## [Unreleased] - 2026-12-10 (b): Owner answers, E1-E3, summary on the desktop
+
+Owner answers: C8 WhatsApp risk accepted (business number linked by QR on install day); C10 file stays on the shop PC;
+summary number = the owner's own WhatsApp (`shop_phone`), also visible in the window; do E1-E3 now.
+
+### Changed
+- **E1** `Runner.send_summary`: a summary that definitely failed (FAILED) is tried once more at the next check; UNCERTAIN or an exception is never retried (no double summary). The count-only text is kept in `state.db` meta `summary_text` even without `shop_phone`.
+- **Desktop summary** (`Snapshot.summary`, `gui`): the latest daily summary is shown at the top of the Activity tab.
+- **E2** `gui`: "Send me a test" asks first, showing the masked `shop_phone`; without one it says how to set it.
+- **E3** `Controller.status`: green banner reads "ON. Last check 14:05. Next check in about 4 min." (shop time zone).
+- Docs: GUIDE (banner, test, `shop_phone`), plan (answers, pilot P6/P8, register R19, E1-E3 done, E6 dropped), EVALUATION section 3 (J1-J7 analysis with real-file counts and recommended developer actions), SYSTEM_REVIEW questions.
+
+### Verified
+- New tests in `tests/test_owner_tools.py`: retry exactly once on FAILED, never on UNCERTAIN, summary kept without `shop_phone`, banner last-check time. Full suite: 448. Demo window driven by `docs/verification/gui_drive.py`: no errors.
+
+### Questions
+- Go ahead with the J3, J1, J5, J6, J7 developer actions? R14 hashed dependencies?
+
+---
+
+## [Unreleased] - 2026-12-10: Adversarial review, 7 safety fixes, docs rewrite
+
+Review by role: tester (runtime and input, two new adversarial test files), security reviewer (read-only), docs inventory.
+
+### Changed
+- **Ledger** (`store._ledger_secret`): hashed history without its key now stops the app ("restore it from backup") instead of silently starting fresh ids, which would have resent every message in its window.
+- **Sender** (`sender.send`): Enter is pressed only when the chat box holds the message (letters and digits compared; emoji and spacing ignored). An old draft is reported as not sent.
+- **Export** (`gui.on_export`): cells that look like formulas are written as text.
+- **Consent** (`workbook._apply_opt_out`): an Opt-out sheet without its `phone` heading makes every customer inactive, with a Data check error, until it is fixed.
+- **Phones** (`read_phone`): `+60 012...` drops the local 0; a local-country number of impossible length is held with a note; `ext 12` notes are ignored.
+- **Cells** (`cell_text`): Excel error values (`#N/A`, `#REF!` ...) and zero-width characters count as empty (row listed, not greeted).
+- **DOC**: a blank or uncalculated DOC is a Data check warning instead of silent.
+- `domain.render`: an empty name is never turned into "Mr. " (latent).
+- **Docs**: DESIGN, EVALUATION, IMPLEMENTATION_PLAN, README rewritten to current state; new `MAINTAINER.md` (from GUIDE section 13) and `SYSTEM_REVIEW.md`; GUIDE facts fixed (message names, Mr./Ms., example, glossary); previous versions in `docs/archive/`.
+
+### Verified
+- New `tests/test_adversarial_runtime.py` (33) and `tests/test_adversarial_input.py` (164); each fix's test failed before it (strict xfail). Full suite: 444.
+- Real file `--check` replay for 4 dates (DUE, MISSED, PROBLEM and all Data check lines; counts and SHA-256 only): byte-identical before and after.
+
+### Gaps
+- Live WhatsApp send still unproven (pilot P6-P8). Judgement calls J1-J7 in `EVALUATION.md` section 3 await the owner.
+- Open from the security review: R14 hash-pinned dependencies, R15 traceback scrubbing, R16 legacy ledger re-key.
+
+---
+
+## [Unreleased] - 2026-11-28 (b): Owner tools (approve first day, test, summary, export) and window polish
+
+### Changed
+- **N1 Approve the first day** (`Runner.approval_needed/approve`, `Store.has_sent/meta/set_meta`, setting `approve_first_day`, default Yes): in the real app (`Worker(first_day_approval=True)`; demo and tests off), until the first message has really been sent each day's sending waits for **Approve today's N message(s)** on Due now. Stored as `approved_day` in `state.db` meta; no schema change.
+- **N2 Send me a test** (`Worker._do_test`, setting `shop_phone`): from the message pop-up, sends that text to the shop's own number with a "TEST" first line. Not in the ledger, not counted in the daily limit; footer shows the result; without `shop_phone` it says what to set.
+- **N3 Save the Activity list to Excel** (More menu): what the Activity tab shows (latest 300), with a reminder that it holds customer names.
+- **N4 Daily summary (R1)** (`Runner.send_summary`, `summary_text`): once a day in the last hour of sending hours, counts only (sent, not sent, to check, missed, rows to fix) to `shop_phone`, after the clock check and WhatsApp ready; marked done before sending so it never repeats. Its absence one evening is the alarm. Off while `shop_phone` is blank (the client's file has no such row yet: add it).
+- **Window**: Turn ON/OFF is a normal button at the start of the toolbar (was a full-width bar); slimmer banner that opens the tab needing attention when clicked; **Getting started** line (file, files read, go-live date for the shop file, WhatsApp, ON) with one "Next:" button, hidden once done; sharp text at 125%/150% scaling (DPI-aware, sizes scaled); click a column heading to sort (dates by date, summary line kept first); Failed and CHECK THE CHAT lines coloured; one date format everywhere ("Fri 05 Dec 2026"); approve button on Due now.
+- Template Settings rows `shop_phone`, `approve_first_day` (starter and shop file). GUIDE section 6, 8 (test), 9 (settings).
+
+### Verified
+- New `tests/test_owner_tools.py` (6): first day waits then sends and never asks again (mutation-checked); switch-off; summary only in the last hour, once a day (mutation-checked), counts only, no customer names; no `shop_phone` = no summary; test send goes only to the shop and is not in the history; missing `shop_phone` explains itself.
+- Window driven on demo data at 125% scaling: checklist shows and hides; first day 0 sent until Approve, then 5 (batch); sort by When ascending; export file written; test send to the shop number; banner click opens Missed; at the minimum size the toolbar needs 916 of 996 px. Screenshot checked.
+
+### Gaps
+- The client's settings file needs two rows typed by the owner: `shop_phone` (for N2/N4) and optionally `approve_first_day` (default Yes applies without it).
+- Window changes have no automated test (Tk); checked by driving the demo.
+- The summary needs the app ON and inside sending hours; a PC that is off sends nothing, which is the intended signal.
+
+---
+
+## [Unreleased] - 2026-11-28: Review fixes, other countries' numbers (R7 closed), easier navigation
+
+### Changed
+- **Window never stops checking** (`gui.py` `_tick`): the next one-second tick is scheduled in a `finally`, so an error while drawing can no longer stop all checks while the banner still says ON.
+- **No internet is "not sent", not "check the chat"** (`sender.py` `send`): any browser error before Enter is pressed (e.g. `net::ERR_...` when opening the chat) is now FAILED and retried later, instead of UNCERTAIN (which needed a manual check and tripped the breaker). Errors after Enter stay UNCERTAIN. Only the error type is logged: Playwright's error text contains the URL, i.e. the number and the message.
+- **Name typos on one number** (`workbook._merge_name_typos`): adults with the same number and DOC whose names are near-identical (similarity >= 0.85, e.g. `ALI B ABU` / `ALI BIN ABU`) are one person and messaged once; Data check warns so staff can correct the name. Clearly different names on one number (a couple sharing a phone) stay two people. The merged identity is the smaller key, so row order never changes it. Not applied to children (twins on a guardian's number can have similar names).
+- `--check` no longer crashes with `UnicodeEncodeError` on emoji when its output is redirected (stdout set to UTF-8).
+- **Other countries' numbers** (plan 9.11 N1-N4, owner approved 28 Nov; N5 COUNTRY column declined): `workbook.read_phone` + `COUNTRIES` table (MY, SG, BN, ID, TH, PH, VN, **China, Hong Kong, Macau**, TW, IN, AU, UK, US/CA). `+`/`00` numbers kept as before, with an "unusual length" warning for a known foreign country. Without `0`/`+`: a Malaysian mobile that lost its 0 is read silently; an **11-digit China mobile** (13x-19x) is read as +86 with a "type +86 to confirm" warning (checked before US/Canada `1`); a number starting with a known code and that country's length is read with a confirm warning; **anything else is held** (error, not sent). Data check note: numbers per country. Opt-out sheet uses the same reader. R7 closed.
+- **Window** (`gui.py`): Ctrl+1 to 5 (and Ctrl+Tab) switch tabs; Due now and Data check have a one-line "what this is / what to do"; Data check has Open Settings File / Open Customer File buttons; "Send these now..." is greyed out when nothing is missed; the selected line stays selected when the tables refresh (Activity keeps it across new data, so a CHECK THE CHAT line is not lost mid-decision); a repeating window error shows one dialog per 10 minutes instead of one per second.
+
+### Verified
+- Real file (counts only): 16 groups share a number + DOC + kind under different names; 13 are clearly two people (mostly Mr. + Ms., similarity 0.21-0.67), so a "one message per number and DOC" rule was rejected. 1 pair scored 0.91 and is merged.
+- Replay 2026-12-05, 2027-03-01, 2027-11-30 (counts and hashes only), merge off vs on: **due/missed/problem lines byte-identical**; Data check +1 warning (that pair).
+- New tests, each mutation-checked (fails with the fix removed): offline browser is FAILED; typo pair is messaged once while a couple on one number gets two. Phone: 7 new parser cases and one shop-log test (SG/China without +, unclear held and never sent, length warning, country note).
+- Real file phones (counts only): 1,598 local, 16 with `+` (SG 13, UK 2, US/CA 1), none without `0`/`+`. Replay after the phone change: due/missed/problem/warning/error **identical**; +1 note (numbers per country).
+- Window driven on demo data: Ctrl+3 opens Missed; Send-missed enabled only with missed lines; selection kept across a redraw; 5 repeated errors gave 1 dialog and the tick kept running; at 820 px every bar fits (find 699, toolbar 642, Data check 610 of 796 px).
+
+### Gaps
+- The `_tick` fix and the window changes have no automated test (Tk); checked by driving the demo (script in the session scratchpad, not kept).
+- A US/Canada number typed without `+1` that looks like a China mobile is read as China (warned on Data check). Skipped: click-to-sort columns (date columns are shown as text, so a string sort would mislead), tooltips.
+- Review findings not fixed (accepted or later): a "sent" result if the page disappears right after Enter (a miss, never a duplicate); no timeouts on some browser calls; a batch can run up to ~7 minutes past `send_end`; `finish()` failure aborts the batch (row stays pending, no duplicate); `ROW n` ids in Scheduled are positional; STATUS=STOP is per row (the shop uses the Opt-out sheet by number); a lost `state.db` with `start_date` set resends within windows (daily copy mitigates).
+- Question for the owner: does a typed `1ST/2ND FOLLOW UP` date mean "send on this date" (as built) or "we already contacted them"?
+
+---
+
+## [Unreleased] - 2026-11-26 (c): Optional add-ons A1-A4, stuck-check watchdog (R2)
+
+Owner answers (plan 9.6, second table): every add-on stays optional; C1 timing/wording stay owner-edited rows; C3 aids welcome; C4 opt-outs typed by hand; C9 go-live set on deployment day.
+
+### Changed
+- **A4 Daily ledger copy** (`Store.backup`, `Worker._backup`): one consistent SQLite online-backup copy of `state.db` per day in `%LOCALAPPDATA%\FollowUpDesk\backup`, newest 7 kept, written to `.tmp` then renamed. Made at start-up and before each check (a file-exists test when today's copy is there). A failed copy is logged and never stops sending. Restore steps in `GUIDE.md` section 12.
+- **A1** Data check note: every ITEM TYPE value with its row count, `(child)` on those matching `child_item_types`.
+- **A2** Data check warning: the same name + number is a child on one row and an adult on another (still messaged both ways; nothing is blocked).
+- **A3** Optional `CUSTOMER TYPE` column (setting `col_customer_type`): ADULT/DEWASA or KID/CHILD/ANAK (or a `child_item_types` word) decides the row; any other word is a warning and ITEM TYPE is used. Column absent = no change. The client's settings file needs no edit (the default applies).
+- **R2 watchdog (report only)**: a check running longer than `batch_size x (gap_max_seconds + 120 s) + 10 min` turns the banner red ("seems stuck ... close and open again; nothing is sent twice") and logs once; it clears when the check finishes. Not a forced restart: Playwright objects belong to the worker thread and cannot be safely killed from outside; every page call already has a timeout.
+- **GUI** (`gui.py`): A5 "(child)" after a child's name in Due/Coming up/Missed/Data check (not on Activity: one person can be both, and the rule name already says who it is for); A6 *Find* box (Ctrl+F, Esc/Clear) filters every table by what is shown; A7 larger table text and rows (Segoe UI 10, row height 26); Data check *Action* column says Fix / Check / Note (red / amber); empty and no-match messages are drawn over the table, so a narrow first column no longer cuts them off (Coming up was cut before); the footer is packed before the tabs, so at the 820x520 minimum it is no longer pushed off-screen.
+- CUSTOMER TYPE matches whole words only ("NOT KID" is a warning, not a child), after review.
+- Docs: `GUIDE.md` (settings table, daily copies and restore, stuck message), template Settings row and Help line, plan 9.6/9.10.
+
+### Verified
+- Independent read-only review (subagent, no client data): no high findings; identity is phone + name only, so a kind change never alters a ledger id and cannot repeat a message. Two fixes applied (above).
+- GUI driven on demo data at 820x520 with screenshots: nothing clipped (toolbar, More, Find, Activity buttons), footer visible, Find filters and clears, 5 demo sends.
+- Tests: 231 passed (full suite, final code).
+- New tests (mutation-checked: each fails when its logic is removed): backup copy/once-a-day/keep-7/stale tmp; worker copy at start; stuck reported and cleared; item-type note; child/adult mix flagged (and a parent+child on one number not flagged); CUSTOMER TYPE override, fallback, absent column.
+- Real file replay (11 Nov method, counts and hashes only) for 2026-12-05, 2027-03-01, 2027-11-30: **due/missed messages byte-identical** before and after; Data check +2 warnings (A2: two real people who are a child on one row and an adult on another) and +1 note (A1). `FOLLOW UP.xlsx` SHA-256 unchanged.
+
+### Gaps
+- **R3 not done (decided)**: a crash of the Python code is already caught (worker and window keep running, banner says so); a Task Scheduler logon task with restart-on-failure may need admin rights, and a restart loop in the `.bat` leaves a console window staff could close. Revisit only if a real crash is seen in the pilot.
+- A8 daily summary (R1) waits for the number to send it to.
+- Review notes accepted (low): the daily copy is made at the first check of the day, so restoring it loses that day's later sends (documented); the copy's file name uses the UTC date; the stuck banner can show once after the PC wakes from sleep and clears itself; a new 5-minute snapshot clears a table selection (as before).
+
+---
+
+## [Unreleased] - 2026-11-26 (b): Kids' six check-ups, automatic Mr./Ms., hours, guards, GUI polish
+
+Owner decisions applied: adults keep exactly two follow-ups; children get six 6-monthly check-ups (no 14-day or 2nd follow-up);
+extra messages use the Scheduled sheet; default hours 09:00-22:00; STOP-line enforcement and promotion/consent checks declined (out of scope); opt-out by phone number on the Opt-out sheet.
+
+### Changed
+- **Automatic Mr./Ms.** (`domain.title_for`, `titled_name`, `render(auto_title)`; `workbook` sets `title` for adults from the GENDER column, `col_gender` setting): wherever a message says `{name}` an adult with M/F is greeted "Mr. NAME" / "Ms. NAME". Blank gender, a name already starting with a title (MRS, DR...), or a child: name only, never blocks a message. `title_names = No` turns it off. `{title}` still works to place it by hand. **This changes the wording of every adult message with a known gender** (the 11 Nov byte-identical replay no longer applies).
+- **Kids' rules**: starter `LOG_RULES` are F1, F3 (adults) and K1-K6 (children, `due_column` = `KID FOLLOW UP n`, 180-day steps, no series). F2/F4 retired. Messages: `followup_1_child` (first), `followup_kid_next` (2-6, draft wording), `followup_2_child` removed.
+- Limits raised for the kids' last visit (1,080 days): `offset_days` +/-1,200 (`workbook`), typed-date window 1,200 days (`domain.DUE_WINDOW`).
+- Loader hygiene: an empty message is one info line (was two errors); a message with `[text in square brackets]` is held back with a warning (so `[him/her]` never reaches a customer); the `series` map is built from every Rules row including switched-off ones (`Book.series`); the starter announcement no longer contains brackets.
+- Planning: follow-ups are planned before scheduled messages (a big broadcast cannot push them into Missed). New read-only `Runner.upcoming` (next 14 days).
+- Default sending hours 09:00-22:00 (`DEFAULT_SETTINGS`, template rows); scheduled examples at 09:00. A blank scheduled time already meant "when sending opens".
+- **GUI** (`gui.py`): new *Coming up* tab (next 14 days, busiest day vs daily limit); counts in tab labels; double-click or Enter shows the full message/problem; empty tables say why; striped rows; toolbar that fits small windows (extra items under *More*); banner wraps with the window; F5 checks the files; *It WAS/NOT sent* enabled only for a CHECK THE CHAT row; Data check has a *Fix it in* column (settings file first), clearer summary ("N to fix", children count); footer shows sending hours.
+- **Client settings file migrated** (backup in `client-data\backup\`): F2/F4 off, K1-K6 added, `followup_kid_next` draft message, `send_start` 09:00, `col_gender`, `title_names`. K1 stays off until the owner replaces `[him/her]` in `followup_1_child`.
+- Docs: `GUIDE.md` (kids, Mr./Ms., hours, rules, STOP wording), `IMPLEMENTATION_PLAN.md` section 9 status.
+
+### Verified
+- Tests: 224 passed (full suite, 26 Nov, after the review fixes). New tests: Mr./Ms. by gender (adult, blank, child, existing title, off), `title_for` cases, K1-K6 due dates, typed date 1,085 days out, switched-off rule keeps its series, empty/bracket messages, Coming up. Four existing tests were changed because children are no longer messaged at 14 days.
+- Loader on the real files after migration: no fatal error; rules F1, F3, K2-K6 active; K1 held (bracket text); same customer data issues as before.
+- GUI driven on the demo (`docs/verification/gui_drive.py`): turns on, sends, all tabs fill. Layout at 820x520 not visually inspected.
+
+### Review (26 Nov, two review agents: code correctness and docs/system coherence)
+- Fixed: a blank `{title}` no longer swallows a line break; existing titles in names are detected by pattern (`Mr.Tan`, PN, EN, HJ, TAN SRI, TUN, IR...); a typed follow-up date is judged per rule (on or after DOC and at most 180 days after DOC + offset_days, `domain.TYPED_SLACK`; replaces the global 1,200-day window, so a mistyped year is reported, not believed); Data check sorts by importance before capping at 500 lines and counts every line; one-file layout says "Your file", empty settings values point to the settings file; stale "2 years" texts.
+- Tests added: switched-off rule history still blocks its series (mutation-checked: removing `Book.series` from `Runner._blocked` makes it fail); Coming up leaves out a claimed message; title edge cases.
+- Not changed (accepted): `upcoming` costs 14 rule passes per refresh (fine at 1,600 rows, review at 20,000); Coming up may list an item that today's send will block (only for `Once` rules with two rows of one person; shop rules are `Every time`); STOP line stays in the starter wording (owner declined only enforcement).
+- Docs: README overview, DESIGN pointer to current shop rules, EVALUATION hours note, CLAUDE.md overview.
+
+### Gaps
+- Child message wording: the same six-month text would repeat if the owner points K2-K6 at it; K2-K6 use the draft `followup_kid_next`. Owner to approve wording and fix `[him/her]`.
+- A returning child's new collection starts its own six dates (overlap accepted, no supersede logic).
+- Real WhatsApp send path and emoji still unproven (pilot P6).
+
+---
+
+## [Unreleased] - 2026-11-26: Re-analysis of the client's changed files, plan only
+
+### Changed
+- **New placeholder `{title}`** (Mr./Ms.) from the GENDER column: `domain.title_for`, optional handling in `domain.render`, `col_gender` setting (default `GENDER`), adults only (a child's message goes to the guardian). M/Male/Lelaki = Mr.; F/Female/Perempuan = Ms.; anything else drops the title and its space, and never blocks a message. Files: `domain.py`, `workbook.py`, `template.py` (Settings row and Help), `GUIDE.md`; 2 tests added. Real file: GENDER is F 921, M 660, blank 38 rows.
+- `docs/IMPLEMENTATION_PLAN.md` section 9 rewritten after the owner's answers and the new customer file: the shop's `KID FOLLOW UP 1-6` columns (DOC+180 to 1080 days) are the kids' 6-monthly cadence, so the design is six kid rules reading those columns instead of a new repeat engine. C2 answered.
+- `CLAUDE.md` added; `.claude/settings.local.json` excludes an unrelated parent-folder `CLAUDE.md` (gitignored). Personal path and shop brand name removed from docs.
+- No code changed. `FOLLOW UP.xlsx` not edited.
+
+### Verified
+- Loader on the new files: no fatal error, 1,614 rows read, rules F1-F3 active, same issue counts as 11 Nov. Customer file: 1,619 populated rows, 18 child rows, KID columns are formulas with offsets 180, 360, 540, 720, 900, 1080 days.
+- Found limits that block KID 3-6: `offset_days` max 365 (`workbook.py:784`) and typed-date window 730 days (`domain.DUE_WINDOW`).
+
+### Gaps
+- Question Q-A (adult cadence) open. Test suite: 201 passed on 26 Nov (pytest installed into the venv). Emoji in texts untested on live WhatsApp.
+
+---
+
+## 2026-11-11 (c): Open review items added to the Implementation Plan
 
 ### Changed
 - `docs/IMPLEMENTATION_PLAN.md`: new **section 8, Engineering review**. It covers 8.1 fixed and verified (V1 to V5), 8.2 open for review
@@ -74,7 +278,7 @@ means migrating send history. Fixing them now costs nothing.
 | Test suite (`python -m pytest`, Python 3.14.2, fresh venv from `requirements*.txt`) | 155 passed, 9 skipped (browser). 156 passed after this change |
 | Real file loads (copy only) | 1 sheet, 1,614 customer rows, 1,292 distinct people, 18 children (`KID`) |
 | Formula-only rows ignored (1.5) | 6,739 sheet rows reduce to 1,614 |
-| Overseas numbers kept (2.1) | 16 `+` numbers (13 SG, 2 UK, 1 US/CA). None became `60…` |
+| Overseas numbers kept (2.1) | 16 `+` numbers (13 SG, 2 UK, 1 US/CA). None became `60...` |
 | Bad rows reported (2.6) | 7 errors (5 phones, plus future-DOC typos), 3 warnings, 5 info (repeated rows) |
 | Never modified (1.2) | SHA-256 of `docs/FOLLOW UP.xlsx` identical before and after load + `--check` |
 | `--check --date 2026-11-29` | Runs clean: 44 due, 59 missed. The support view ignores `start_date`, so these are not go-live volumes, and the plan's ~32/day peak was not re-derived here |
@@ -142,7 +346,7 @@ design). The 6-month forecast averages about 2 per day with a peak of 32. Revisi
   Add a CI matrix of 3.11 and the current version, plus `ruff` and `mypy`.
 - Doc drift: README still describes birthday and voucher messages and says "100+ tests". In plan section 6, the C5 row still
   says "One sheet" and "a second sheet is ignored without warning" (superseded by 1.9). The status line says "C1 to C4", but C2 is answered.
-- `C:\Users\samal\Downloads\CLAUDE.md` (parent folder) describes an unrelated .NET "Travel Dashboard" project and is
+- The parent-folder `CLAUDE.md` describes an unrelated .NET "Travel Dashboard" project and is
   loaded for this folder by AI tooling. Add a project-level `CLAUDE.md` here, or move that file.
 
 ### Gaps (not done, by decision or pending)

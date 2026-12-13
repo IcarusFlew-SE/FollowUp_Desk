@@ -72,6 +72,9 @@ class Store:
         are (an empty key), so nothing that was sent is ever forgotten and sent again."""
         row = self.conn.execute("SELECT value FROM meta WHERE key='ledger_secret'").fetchone()
         if row is None:
+            if self.conn.execute("SELECT 1 FROM sends WHERE customer_id LIKE 'L%' LIMIT 1").fetchone():
+                # hashed history without its key: a new key would forget every send and repeat them all
+                raise RuntimeError("state.db has send history but its ledger key is missing: restore it from backup")
             has_history = self.conn.execute("SELECT 1 FROM sends LIMIT 1").fetchone() is not None
             value = "" if has_history else secrets.token_hex(32)
             with self.conn:
@@ -94,6 +97,23 @@ class Store:
         with self.conn:
             self.conn.execute("INSERT INTO meta VALUES ('start_date', ?)", (today.isoformat(),))
         return today
+
+    def meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (key, value))
+
+    def has_sent(self) -> bool:
+        """True once any message has really been sent (or confirmed as sent)."""
+        return self.conn.execute("SELECT 1 FROM sends WHERE status='sent' LIMIT 1").fetchone() is not None
+
+    def day_counts(self, day: str) -> Counter:
+        """Status -> number of messages claimed on `day` (for the daily summary)."""
+        return Counter({r["status"]: r["n"] for r in self.conn.execute(
+            "SELECT status, COUNT(*) AS n FROM sends WHERE day=? GROUP BY status", (day,))})
 
     # -- once-only ledger -------------------------------------------------------------------
     def claim(self, customer_id: str, rule_id: str, period_key: str, due: date,
@@ -154,6 +174,26 @@ class Store:
     def recent(self, limit: int = 300) -> list[dict]:
         rows = self.conn.execute("SELECT * FROM sends ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(r) for r in rows]
+
+    def backup(self, folder: Path, day: date, keep: int = 7) -> Path | None:
+        """One consistent copy per day (SQLite online backup), newest `keep` kept. The copy holds the
+        ledger secret, so it stays in the app's private folder. None if today's copy already exists."""
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"state-{day.isoformat()}.db"
+        if target.exists():
+            return None
+        for stale in folder.glob("state-*.tmp"):     # left by a copy interrupted on an earlier day
+            stale.unlink(missing_ok=True)
+        partial = target.with_suffix(".tmp")
+        copy = sqlite3.connect(str(partial))
+        try:
+            self.conn.backup(copy)
+        finally:
+            copy.close()
+        partial.replace(target)                  # a half-written copy never looks like a good one
+        for old in sorted(folder.glob("state-*.db"))[:-keep]:
+            old.unlink()
+        return target
 
     def prune(self, keep_days: int, now: datetime) -> int:
         """Data retention: drop ledger rows older than `keep_days`."""

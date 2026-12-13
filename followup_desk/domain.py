@@ -71,6 +71,9 @@ class Rule:
     series: str = ""   # rules sharing a series are ONE message in different wordings (e.g. adult / child):
                        # a customer receives at most one of them per period, even if their type is
                        # corrected after one went out. Blank = the rule is its own series.
+    due_column: str = ""  # optional: a column holding the follow-up date the shop typed (e.g. 1ST FOLLOW UP).
+                          # Used when it holds a believable date; otherwise date_column + offset_days.
+                          # The once-only key stays on date_column, so editing it after a send never repeats.
 
     @property
     def ledger_series(self) -> str:
@@ -108,11 +111,6 @@ class Due:
     period_key: str
     state: DueState
 
-    @property
-    def ident(self) -> tuple[str, str, str]:
-        """The once-only key: one message per (customer, rule series, period)."""
-        return (self.customer.key, self.rule.ledger_series, self.period_key)
-
 
 # ----------------------------------------------------------------------------- rule engine
 
@@ -139,6 +137,20 @@ def cycle_due(rule: Rule, base: date, today: date) -> tuple[date, str] | None:
         if due <= today and (best is None or due > best[0]):
             best = (due, str(year))
     return best
+
+
+TYPED_SLACK = timedelta(days=180)  # a typed follow-up date this much later than base + offset_days is a typo
+
+
+def typed_due(rule: Rule, base: date, dates: Mapping[str, date]) -> date | None:
+    """The follow-up date the shop typed for this rule, if it is believable (on or after the base date and within
+    TYPED_SLACK after base + offset_days). None = use base date + offset_days. Yearly rules always use the anniversary."""
+    if not rule.due_column or rule.when is When.YEARLY:
+        return None
+    typed = dates.get(rule.due_column)
+    if typed is None or not base <= typed <= base + timedelta(days=max(rule.offset_days, 0)) + TYPED_SLACK:
+        return None
+    return typed
 
 
 def classify(due: date, today: date, grace_days: int, missed_visible_days: int) -> DueState | None:
@@ -173,6 +185,7 @@ def evaluate(customers: Iterable[Customer], rules: Sequence[Rule], today: date,
             if cycle is None:
                 continue
             due, key = cycle
+            due = typed_due(rule, base, c.dates) or due
             if due < start_date:
                 continue
             state = classify(due, today, rule.grace_days, missed_visible_days)
@@ -240,8 +253,45 @@ def template_problems(text: str, allowed: set[str]) -> list[str]:
     return problems
 
 
-def render(text: str, values: Mapping[str, str]) -> str:
-    """Substitute {placeholders}. Deliberately not str.format: cell text is untrusted input."""
+_TITLES = {"m": "Mr.", "male": "Mr.", "lelaki": "Mr.", "f": "Ms.", "female": "Ms.", "perempuan": "Ms."}
+_TITLE_SLOT = re.compile(r"\{title\}[ \t]?", re.IGNORECASE)
+
+
+def title_for(gender: str) -> str:
+    """Mr. / Ms. from a gender cell (M/F, Male/Female, Lelaki/Perempuan); blank when it is empty or unknown."""
+    return _TITLES.get(gender.strip().strip(".").lower(), "")
+
+
+_HONORIFIC = re.compile(r"(mr|mrs|ms|miss|mdm|madam|dr|prof|datuk|dato'?|datin|puan|pn|encik|en|cik|tuan|"
+                        r"hj|hjh|haji|hajah|tan sri|tun|ir)\b\.?", re.IGNORECASE)
+
+
+def short_name(name: str) -> str:
+    """First word of the name for a Mr./Ms. greeting ('TAN AH KOW' -> 'TAN'); the whole name when that word is
+    only an initial ('A. RAHMAN'), so nobody is greeted 'Mr. A.'."""
+    words = name.split()
+    first = words[0].rstrip(",;") if words else ""
+    return first if len(first.rstrip(".")) > 1 else name
+
+
+def titled_name(name: str, title: str) -> str:
+    """'Ms. AMY' for a known title; the full name unchanged when there is no title or it already starts with one."""
+    return name if not title or _HONORIFIC.match(name.strip()) else f"{title} {short_name(name)}"
+
+
+def render(text: str, values: Mapping[str, str], auto_title: bool = False) -> str:
+    """Substitute {placeholders}. Deliberately not str.format: cell text is untrusted input.
+    {title} is the one optional placeholder: with no known gender, or a name that already starts with a title,
+    it is dropped with the space after it and {name} stays the full name.
+    With a title, {name} is the first word only: 'Ms. AMY' (text with {title}) or, when auto_title is on and the
+    text does not place {title} itself, {name} becomes 'Mr. NAME' / 'Ms. NAME' without editing the messages."""
+    title, name = values.get("title", ""), values.get("name", "")
+    if not title or _HONORIFIC.match(name.strip()):
+        text = _TITLE_SLOT.sub("", text)
+    elif _TITLE_SLOT.search(text):
+        values = {**values, "name": short_name(name)}
+    elif auto_title and name:
+        values = {**values, "name": titled_name(name, title)}
     def sub(match: re.Match[str]) -> str:
         key = match.group(1).lower()
         value = values.get(key, "")

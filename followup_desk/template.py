@@ -33,7 +33,7 @@ def _scheduled_rows(today: date, demo: bool) -> list[list]:
     if demo:   # a targeted notice that is already due, so the demo shows the feature
         return [["S1", "Demo: notice to one customer", "Yes", today, "09:00", "All", "DEMO-1", 3, "announcement"]]
     return [["S1", "Example: shop notice to everyone (edit, then set enabled to Yes)", "No",
-             today + timedelta(days=7), "10:00", "All", "", 3, "announcement"]]
+             today + timedelta(days=7), "09:00", "All", "", 3, "announcement"]]
 
 
 MESSAGES = [
@@ -47,7 +47,7 @@ MESSAGES = [
                       "eyes change quickly, so regular check-ups matter. Reply here to book a time."],
     ["birthday_adult", "Happy birthday, {name}! From all of us at {shop_name}, here is a small gift: "
                        "{birthday_voucher}. We hope to see you soon."],
-    ["announcement", "Hi {name}, a quick notice from {shop_name}: [replace this sentence with your announcement]."],
+    ["announcement", "Hi {name}, a quick notice from {shop_name}: this is an example, edit this sentence before you switch the row on."],
     ["birthday_child", "Hi {guardian_name}, wishing {name} a very happy birthday from {shop_name}! "
                        "Here is a small gift: {birthday_voucher}."],
 ]
@@ -57,8 +57,8 @@ SETTINGS = [
     ["birthday_voucher", "show this message for 10% off any frame, valid for 30 days",
      "Appears in birthday messages as {birthday_voucher}"],
     ["timezone", "Asia/Kuala_Lumpur", "The shop's time zone. Keeps dates right even if the PC's time zone is wrong"],
-    ["send_start", "10:00", "Messages are only sent from this time (HH:MM)"],
-    ["send_end", "18:00", "...until this time"],
+    ["send_start", "09:00", "Messages are only sent from this time (HH:MM)"],
+    ["send_end", "22:00", "...until this time"],
     ["max_per_day", 30, "Most messages sent in one day"],
     ["batch_size", 5, "Most messages per check (keeps sending gradual)"],
     ["gap_min_seconds", 30, "Shortest pause between two messages"],
@@ -67,6 +67,8 @@ SETTINGS = [
     ["country_code", "60", "Added to numbers that start with 0 (60 = Malaysia)"],
     ["missed_visible_days", 30, "How long a missed message stays on the Missed tab"],
     ["start_date", "", "Optional. Nothing due before this date is sent. Blank = the day the app first ran"],
+    ["shop_phone", "", "Optional. The shop's own WhatsApp number. Used for 'Send me a test' and a daily summary (counts only) in the last hour of sending. Blank = both off"],
+    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'. No = send without asking"],
 ]
 
 HELP = [
@@ -239,34 +241,38 @@ STOP_LINE = " (Reply STOP if you would rather not receive these messages.)"
 LOG_MESSAGES = [
     ["followup_1_adult", "Hi {name}, thank you for collecting your new eyewear from {shop_name}! We hope you are "
                          "enjoying it. If anything needs adjusting, just reply to this message." + STOP_LINE],
-    ["followup_1_child", "Hello, thank you for collecting {name}'s new eyewear from {shop_name}! We hope {name} is "
-                         "comfortable with it. If anything needs adjusting, just reply to this message." + STOP_LINE],
+    ["followup_1_child", "Hello, it has been about 6 months since {name} started wearing new glasses from {shop_name}. "
+                         "A follow-up check keeps them working well. Reply here to book a time." + STOP_LINE],
+    ["followup_kid_next", "Hello, how is {name} getting on with the glasses? It is time for the regular 6-monthly "
+                          "check at {shop_name}. Reply here to book a time." + STOP_LINE],
     ["followup_2_adult", "Hi {name}, it has been about 9 months since you collected your eyewear from {shop_name}. "
                          "It is a good time for an eye check-up to make sure your prescription is still right. "
                          "Reply here to book a time." + STOP_LINE],
-    ["followup_2_child", "Hello, it has been about 9 months since {name} collected new eyewear from {shop_name}. "
-                         "Children's eyes change quickly, so it is a good time for a check-up. "
-                         "Reply here to book a time." + STOP_LINE],
-    ["announcement", "Hi {name}, a quick notice from {shop_name}: [replace this sentence with your announcement]."
+    ["announcement", "Hi {name}, a quick notice from {shop_name}: this is an example, edit this sentence before you switch the row on."
                      + STOP_LINE],
 ]
 
 # 'Every time' = once per customer per DOC, so each collection gets its own follow-ups, and repeated
 # rows for the same collection are messaged once.
+# due_column: the shop's own follow-up date column. When it holds a believable date, that date is used;
+# when it is blank or not a usable date, the date is counted from DOC (offset_days) instead.
+LOG_RULE_COLUMNS = RULE_COLUMNS + ["due_column"]
 LOG_RULES = [
-    ["F1", "1st follow-up, 14 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 14, 10, "followup_1_adult", "FU1"],
-    ["F2", "1st follow-up, 14 days after collection (kids)", "Yes", "Child", "Every time", "doc", 14, 10, "followup_1_child", "FU1"],
-    ["F3", "2nd follow-up, 270 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 270, 14, "followup_2_adult", "FU2"],
-    ["F4", "2nd follow-up, 270 days after collection (kids)", "Yes", "Child", "Every time", "doc", 270, 14, "followup_2_child", "FU2"],
+    ["F1", "1st follow-up, 14 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 14, 10, "followup_1_adult", "FU1", "1ST FOLLOW UP"],
+    ["F3", "2nd follow-up, 270 days after collection (adults)", "Yes", "Adult", "Every time", "doc", 270, 14, "followup_2_adult", "FU2", "2ND FOLLOW UP"],
 ]
+# Kids: six check-ups, one every 6 months for 3 years. No series: each visit is its own message.
+LOG_RULES += [[f"K{n}", f"Kids' check-up {n} of 6, {180 * n} days after collection", "Yes", "Child", "Every time", "doc",
+               180 * n, 14, "followup_1_child" if n == 1 else "followup_kid_next", "", f"KID FOLLOW UP {n}"]
+              for n in range(1, 7)]
 
 LOG_SETTINGS = [
     ["shop_name", "", "REQUIRED. Your shop name, used in messages as {shop_name}. Nothing is sent until it is filled in"],
     ["consent_basis", "Customer consent collected in store on the customer form",
      "For your PDPA records: how customers agreed to be contacted. Not used in messages"],
     ["timezone", "Asia/Kuala_Lumpur", "The shop's time zone. Keeps dates right even if the PC's time zone is wrong"],
-    ["send_start", "10:00", "Messages are only sent from this time (HH:MM)"],
-    ["send_end", "18:00", "...until this time"],
+    ["send_start", "09:00", "Messages are only sent from this time (HH:MM)"],
+    ["send_end", "22:00", "...until this time"],
     ["max_per_day", 30, "Most messages sent in one day"],
     ["batch_size", 5, "Most messages per check (keeps sending gradual)"],
     ["gap_min_seconds", 30, "Shortest pause between two messages"],
@@ -275,12 +281,17 @@ LOG_SETTINGS = [
     ["country_code", "60", "Added to numbers that start with 0 (60 = Malaysia). Numbers typed with + are left as they are"],
     ["missed_visible_days", 30, "How long a missed message stays on the Missed tab"],
     ["start_date", "", "Optional. Nothing due before this date is sent. Blank = the day the app first ran"],
+    ["shop_phone", "", "Optional. The shop's own WhatsApp number. Used for 'Send me a test' and a daily summary (counts only) in the last hour of sending. Blank = both off"],
+    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'. No = send without asking"],
     ["col_date", "DOC", "Heading of the Date of Collection column in your customer file"],
     ["col_name", "NAME", "Heading of the name column"],
     ["col_phone", "CONTACT NO", "Heading of the phone column"],
     ["col_receipt", "OR NO", "Heading of the receipt number column (shown in the app; used in Scheduled customer_ids)"],
     ["col_item_type", "ITEM TYPE", "Heading of the item type column"],
+    ["col_gender", "GENDER", "Heading of the gender column (M or F)"],
+    ["title_names", "Yes", "Yes = adults are greeted as Mr. or Ms. (from GENDER M or F) wherever a message says {name}, with the first word of the name only (Ms. AMY). Blank gender or children: full name, no title. No = never"],
     ["child_item_types", "KID", "Item types that mean the customer is a child (separate several with commas)"],
+    ["col_customer_type", "CUSTOMER TYPE", "Optional column. Type ADULT or KID there to override ITEM TYPE for that row. Leave the column out if not needed"],
     ["future_days_allowed", 60, "A DOC further in the future than this is treated as a typo and not used"],
     ["customer_sheet", "", "Optional. Blank = read every sheet with the DOC, NAME and CONTACT NO headings. Or type one sheet's name"],
 ]
@@ -292,19 +303,25 @@ LOG_HELP = [
     "  - One row per collection. Type DOC (Date of Collection), NAME, CONTACT NO, GENDER, OR NO and ITEM TYPE as usual.",
     "  - Do not rename the headings DOC, NAME and CONTACT NO.",
     "  - An ITEM TYPE containing KID (e.g. KID, KIDS, KID SV) means the customer is a child: the kids' messages are used, sent to the number in CONTACT NO.",
+    "  - Optional: add a column CUSTOMER TYPE and type ADULT or KID in it to decide for one row whatever ITEM TYPE says. Data check lists every item type and which ones count as a child.",
+    "  - Adults get two follow-ups (1ST FOLLOW UP, 2ND FOLLOW UP). Children get six check-ups, one every 6 months for 3 years (KID FOLLOW UP 1 to 6).",
+    "  - GENDER M or F: adults are greeted as Mr. or Ms. wherever a message says {name}, using the first word of NAME only (AMY TAN becomes Ms. AMY; switch off with title_names = No). Blank gender or a child: the full name, no title.",
     "  - Notes in brackets after a number, such as 012-3456789 (M), are fine. Overseas numbers must start with +, e.g. +65 9123 4567.",
     "  - The same customer on several rows with the same DOC is messaged only once. A new DOC (a new collection) gets its own follow-ups.",
-    "  - The 1ST/2ND FOLLOW UP columns are not needed by the app: it counts the days from DOC itself.",
+    "  - The FOLLOW UP dates are used as typed (or as your formulas work them out). If one is blank",
+    "    or not a usable date, the app counts the days in offset_days from DOC instead. Change a follow-up date to move that message.",
     "  - A new sheet in the same file (e.g. for a new year) with the same headings is read too. To read one sheet only, type its name in customer_sheet (Settings).",
     "",
     "2. This file (FollowUp Settings.xlsx) holds everything else:",
     "Messages: your pre-typed messages. Edit the text freely. {name}, {shop_name} or any heading from your customer file",
     "  (written in small letters with _ for spaces, e.g. {or_no}, {item_type}) are filled in for each customer.",
+    "  - {title} alone gives Mr. or Ms.; you only need it to place the title somewhere other than before {name}.",
     "  - Keep the 'Reply STOP' sentence: customers must always have an easy way to stop messages (PDPA).",
     "Rules: when each message is sent. Do NOT change the 'id' or 'series' columns (they are how the app remembers what was sent).",
-    "  - series: rules with the same series are ONE message (adult and kids' wording). A customer gets only one of them per",
-    "    DOC, even if ITEM TYPE is corrected after it was sent.",
-    "  - offset_days: days after DOC. grace_days: how many days late it may still go out automatically (e.g. if the PC was off",
+    "  - series: rules with the same series are ONE message in different wordings. A customer gets only one of them per",
+    "    DOC, even if ITEM TYPE is corrected after it was sent. Leave it blank for a message of its own.",
+    "  - due_column: your follow-up date column (used when it holds a date). offset_days: days after DOC when it does not.",
+    "  - grace_days: how many days late it may still go out automatically (e.g. if the PC was off",
     "    or the row was typed in late). After that it appears on the Missed tab.",
     "Scheduled: a one-off message on a date and time you choose (e.g. a closure notice). customer_ids: blank = everyone,",
     "  or a list of OR NO receipt numbers. Each customer receives it once.",
@@ -331,10 +348,10 @@ def build_settings_workbook(path: Path | str, today: date | None = None) -> Path
         messages[f"B{r}"].alignment = Alignment(wrap_text=True, vertical="top")
 
     rules = wb.create_sheet("Rules")
-    _header(rules, RULE_COLUMNS)
+    _header(rules, LOG_RULE_COLUMNS)
     for row in LOG_RULES:
         rules.append(row)
-    for letter, width in zip("ABCDEFGHIJ", (6, 52, 10, 10, 12, 14, 12, 12, 20, 10)):
+    for letter, width in zip("ABCDEFGHIJK", (6, 52, 10, 10, 12, 14, 12, 12, 20, 10, 18)):
         rules.column_dimensions[letter].width = width
     _dropdown(rules, "C", "Yes,No", 60)
     _dropdown(rules, "D", "Adult,Child,All", 60)
@@ -343,7 +360,7 @@ def build_settings_workbook(path: Path | str, today: date | None = None) -> Path
     scheduled = wb.create_sheet("Scheduled")
     _header(scheduled, SCHEDULED_COLUMNS)
     scheduled.append(["S1", "Example: shop notice to everyone (edit, then set enabled to Yes)", "No",
-                      today + timedelta(days=7), "10:00", "All", "", 3, "announcement"])
+                      today + timedelta(days=7), "09:00", "All", "", 3, "announcement"])
     for letter, width in zip("ABCDEFGHI", (6, 52, 10, 14, 12, 10, 28, 12, 18)):
         scheduled.column_dimensions[letter].width = width
     for r in range(2, 500):
@@ -383,7 +400,9 @@ def build_settings_workbook(path: Path | str, today: date | None = None) -> Path
 if __name__ == "__main__":
     # python -m followup_desk.template "FollowUp Data.xlsx"            new all-in-one starter workbook
     # python -m followup_desk.template --for "C:\...\FOLLOW UP.xlsx"   companion settings for the shop's own file
-    if len(sys.argv) > 2 and sys.argv[1] == "--for":
+    if len(sys.argv) > 1 and sys.argv[1] == "--for":
+        if len(sys.argv) < 3:
+            sys.exit('Usage: python -m followup_desk.template --for "FOLLOW UP.xlsx"')
         from .workbook import settings_file_for
         target = settings_file_for(sys.argv[2])
         if target.exists():
