@@ -1,0 +1,410 @@
+"""Birthday messages from the optional customer-details file (e.g. a POS export with IC numbers). Made-up people only."""
+from datetime import date, datetime, timedelta
+
+import pytest
+from openpyxl import Workbook
+
+from followup_desk.sender import FakeSender
+from followup_desk.workbook import dob_from_ic, load_book, settings_file_for
+from tests.conftest import NOW, TODAY, edit_workbook
+from tests.test_shoplog import COLLECTED, make_companion, make_log
+
+DETAILS = "Customer Details.xlsx"
+EARLIER = COLLECTED - timedelta(days=400)
+IC_TODAY = "901014-14-5678"            # born 14 Oct 1990: birthday = TODAY
+
+
+def make_details(folder, data, head=("NAME", "CONTACT NO", "IC NO", "DOB")):
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Customer list export"])      # a title row above the headings, as exports often have
+    ws.append(list(head))
+    for row in data:
+        ws.append(list(row))
+    wb.save(folder / DETAILS)
+
+
+def setup(tmp_path, log_rows, detail_rows, **settings):
+    path = make_log(tmp_path, log_rows)
+    make_companion(path, details_file=DETAILS, **settings)
+    if detail_rows is not None:
+        make_details(tmp_path, detail_rows)
+    return path
+
+
+def wishes(sender):
+    return [(p, t) for p, t in sender.sent if "birthday" in t]
+
+
+@pytest.mark.parametrize("raw, born", [
+    ("901014-14-5678", date(1990, 10, 14)),
+    ("050101 10 1234", date(2005, 1, 1)),
+    (50101101234, date(2005, 1, 1)),             # Excel stored it as a number and dropped the leading 0
+    ("261231-14-5678", date(1926, 12, 31)),      # 2026-12-31 is after TODAY, so 1926
+    ("A1234567", None),                          # old IC: no birth date in it
+    ("901332-14-5678", None),                    # month 13: a typo
+    ("", None),
+])
+def test_the_birth_date_is_read_from_a_mykad_number(raw, born):
+    assert dob_from_ic(raw, TODAY) == born
+
+
+def test_one_wish_a_year_however_many_rows_and_spellings(tmp_path, make_runner):
+    path = setup(tmp_path,
+                 [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                  [COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],       # repeated order row
+                  [EARLIER, "ALICE  TAN", "012-3456789", "F", 90, "C/L"],        # an earlier collection
+                  [EARLIER, "ALI B ABU", "012-5550001", "M", 91, "SV"],
+                  [COLLECTED, "ALI BIN ABU", "012-5550001", "M", 102, "SV"]],    # same man, name typed two ways
+                 [["Alice Tan", "0123456789", IC_TODAY, None],
+                  ["ALI BIN ABU", "+60125550001", None, datetime(1985, 10, 14)]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    runner.cycle(load_book(path, TODAY), NOW)
+    next_day = TODAY + timedelta(days=1)                                         # still inside grace_days
+    runner.cycle(load_book(path, next_day), NOW + timedelta(days=1))
+    assert sorted(p for p, _ in wishes(sender)) == ["60123456789", "60125550001"]
+    assert any(t.startswith("Happy birthday, Ms. ALICE!") for _, t in wishes(sender))
+
+
+def test_same_name_and_birth_date_on_two_numbers_is_wished_once_on_the_latest(tmp_path, make_runner):
+    path = setup(tmp_path,
+                 [[EARLIER, "LEE MEI LING", "012-5550002", "F", 91, "SV"],
+                  [COLLECTED, "LEE MEI LING", "017-5550003", "F", 102, "SV"]],    # changed number
+                 [["LEE MEI LING", "012-5550002", IC_TODAY, None],
+                  ["LEE MEI LING", "017-5550003", IC_TODAY, None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert [p for p, _ in wishes(sender)] == ["60175550003"]
+    assert any("same name and birth date" in i.text for i in book.issues)
+    assert any("same name has 2 different numbers" in i.text for i in book.issues)    # look-alike list
+
+
+def test_unclear_birth_dates_send_nothing_and_are_listed(tmp_path, make_runner):
+    path = setup(tmp_path,
+                 [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                  [COLLECTED, "TAN AH KOW", "012-5550002", "M", 102, "SV"]],
+                 [["ALICE TAN", "012-3456789", IC_TODAY, datetime(1990, 10, 15)],     # DOB and IC disagree
+                  ["TAN AH KOW", "012-5550002", IC_TODAY, None],
+                  ["TAN AH KOW", "012-5550002", "800101-14-5678", None]])            # two birth dates
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []
+    text = " ".join(i.text for i in book.issues)
+    assert "disagree" in text and "2 different birth dates" in text
+
+
+def test_a_child_is_wished_on_the_parents_number_and_a_different_name_is_not_matched(tmp_path, make_runner):
+    path = setup(tmp_path,
+                 [[COLLECTED, "BEN LIM", "016-5550202", "M", 103, "KID"],
+                  [COLLECTED, "MRS LIM", "016-5550202", "F", 104, "MF"]],
+                 [["BEN LIM", "016-5550202", "161014-14-5678", None],
+                  ["SOMEONE ELSE", "016-5550202", "800101-14-5678", None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [t for _, t in wishes(sender)] == [
+        "Hello, wishing BEN LIM a very happy birthday from all of us at Test Optical! "
+        "(Reply STOP if you would rather not receive these messages.)"]
+
+
+def test_an_opted_out_number_gets_no_wish(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                 [["ALICE TAN", "012-3456789", IC_TODAY, None]])
+    edit_workbook(settings_file_for(path), lambda wb: wb["Opt-out"].append(["012-3456789"]))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert sender.sent == []
+
+
+def test_a_missing_details_file_only_stops_birthdays(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert book.ok and len(sender.sent) == 1 and wishes(sender) == []            # the follow-up still goes
+    assert any(i.level == "error" and "Birthday messages are off" in i.text for i in book.issues)
+
+
+def test_details_file_with_other_headings_works_after_updating_the_settings(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None,
+                 details_col_name="CUSTOMER", details_col_phone="MOBILE", details_col_ic="NRIC")
+    make_details(tmp_path, [["ALICE TAN", "0123456789", IC_TODAY]], head=("CUSTOMER", "MOBILE", "NRIC"))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_the_send_history_holds_no_ic_number_or_birth_date(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                 [["ALICE TAN", "012-3456789", IC_TODAY, None]])
+    runner, store = make_runner(FakeSender())
+    runner.cycle(load_book(path, TODAY), NOW)
+    store.conn.close()
+    raw = (tmp_path / "state.db").read_bytes()
+    assert b"901014" not in raw and b"1990-10-14" not in raw and b"3456789" not in raw
+
+
+def test_a_newer_row_spelled_differently_after_the_wish_does_not_send_it_again(tmp_path, make_runner):
+    details = [["ALI BIN ABU", "012-5550001", "851014-14-5678", None]]
+    path = setup(tmp_path, [[EARLIER, "ALI B ABU", "012-5550001", "M", 91, "SV"]], details)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    make_log(tmp_path, [[EARLIER, "ALI B ABU", "012-5550001", "M", 91, "SV"],
+                        [COLLECTED, "ALI BIN ABU", "012-5550001", "M", 102, "SV"]])   # typed in later the same day
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_stop_on_any_of_a_persons_rows_means_no_wish(tmp_path, make_runner):
+    path = setup(tmp_path, [[EARLIER, "ALICE TAN", "012-3456789", "F", 90, "SV"],
+                            [COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                 [["ALICE TAN", "012-3456789", IC_TODAY, None]])
+    edit_workbook(path, lambda wb: (wb["Sheet1"].__setitem__("O1", "STATUS"), wb["Sheet1"].__setitem__("O2", "Stop")))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert wishes(sender) == []
+
+
+IC_ODD = "901014-14-5677"              # born 14 Oct 1990, last digit odd = male
+
+
+def ids_book(path):
+    return {c.name: c for c in load_book(path, TODAY).customers}
+
+
+def test_common_headings_are_found_with_default_settings(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "0123456789", IC_TODAY]], head=("CUSTOMER NAME", "H/P NO", "NRIC"))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_two_phone_columns_stop_birthdays_and_name_the_setting(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "0123456789", "0199999999", IC_TODAY]],
+                 head=("NAME", "PHONE", "MOBILE", "IC NO"))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []
+    assert any(i.level == "error" and "PHONE or MOBILE" in i.text and "details_col_phone" in i.text for i in book.issues)
+
+
+def test_the_configured_heading_wins_over_a_synonym(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None, details_col_phone="MOBILE")
+    make_details(tmp_path, [["ALICE TAN", "0199999999", "0123456789", IC_TODAY]], head=("NAME", "PHONE", "MOBILE", "IC NO"))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]
+
+
+def test_text_dates_with_a_part_above_12_show_the_order(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                            [COLLECTED, "BEN LIM", "016-5550202", "M", 103, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", None, "03/04/1990"],     # 3 April if day first
+                            ["BEN LIM", "016-5550202", None, "25/12/1980"]])      # proves day first
+    customers = ids_book(path)
+    assert customers["ALICE TAN"].dates["birthday"] == date(1990, 4, 3)
+    assert customers["BEN LIM"].dates["birthday"] == date(1980, 12, 25)
+
+
+def test_text_dates_proving_month_first_give_the_wish_on_the_day(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", None, "10/14/1990"],      # 14 Oct = TODAY if month first
+                            ["BEN LIM", "016-5550202", None, "12/25/1980"]])      # proves month first
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]
+
+
+def test_an_ambiguous_text_date_is_not_used_so_the_ic_is_used(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", IC_TODAY, "03/04/1990"]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert len(wishes(sender)) == 1
+    assert any("could be day/month or month/day" in i.text for i in book.issues)
+
+
+def test_an_ambiguous_text_date_without_an_ic_sends_no_wish_and_says_why(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", None, "03/04/1990"]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []
+    assert any("1 dates of birth such as 03/04/1990 could be day/month or month/day" in i.text for i in book.issues)
+
+
+def test_a_blank_gender_adult_is_greeted_mr_from_an_odd_ic(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", IC_ODD, None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert any("Hi Mr. ALICE," in t for _, t in sender.sent)
+
+
+def test_a_typed_gender_is_not_changed_by_the_ic(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", IC_ODD, None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    texts = [t for _, t in sender.sent]
+    assert any("Hi Ms. ALICE," in t for t in texts) and not any("Mr." in t for t in texts)
+
+
+def test_a_child_is_not_titled_from_an_ic(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "BEN LIM", "016-5550202", "", 103, "KID"]], None)
+    make_details(tmp_path, [["BEN LIM", "016-5550202", IC_ODD, None]])
+    assert ids_book(path)["BEN LIM"].text.get("title", "") == ""
+
+
+def test_a_typed_gender_that_is_not_m_or_f_is_not_overwritten_by_the_ic(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "X", 101, "SV"]], None)
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", IC_ODD, None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    texts = [t for _, t in sender.sent]
+    assert any("Hi ALICE TAN," in t for t in texts) and not any("Mr." in t for t in texts)
+
+
+def test_a_new_lower_number_after_the_wish_does_not_send_it_again(tmp_path, make_runner):
+    details = [["ALICE TAN", "012-3456789", IC_TODAY, None], ["ALICE TAN", "019-9999999", IC_TODAY, None],
+               ["ALICE TAN", "011-1111111", IC_TODAY, None]]
+    log = [[EARLIER, "ALICE TAN", "012-3456789", "F", 90, "SV"], [COLLECTED, "ALICE TAN", "019-9999999", "F", 101, "SV"]]
+    path = setup(tmp_path, log, details)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    make_log(tmp_path, log + [[COLLECTED + timedelta(days=1), "ALICE TAN", "011-1111111", "F", 102, "SV"]])
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_opting_out_one_of_a_persons_numbers_stops_the_wish_on_the_other(tmp_path, make_runner):
+    path = setup(tmp_path, [[EARLIER, "LEE MEI LING", "012-5550002", "F", 91, "SV"],
+                            [COLLECTED, "LEE MEI LING", "017-5550003", "F", 102, "SV"]],
+                 [["LEE MEI LING", "012-5550002", IC_TODAY, None], ["LEE MEI LING", "017-5550003", IC_TODAY, None]])
+    edit_workbook(settings_file_for(path), lambda wb: wb["Opt-out"].append(["012-5550002"]))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert wishes(sender) == []
+
+
+def test_a_name_one_letter_apart_on_the_same_phone_is_not_matched(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "TAN MEI LING", "012-5550002", "F", 101, "SV"]],
+                 [["TAN MEI LIN", "012-5550002", IC_TODAY, None],          # the daughter, on her mother's phone
+                  ["Tan, Mei-Ling", "012-5550009", IC_TODAY, None]])       # punctuation only: same name, other phone
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert wishes(sender) == []
+
+
+def test_punctuation_and_spacing_still_match(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "TAN MEI LING", "012-5550002", "F", 101, "SV"]],
+                 [["Tan, Mei-Ling", "012-5550002", IC_TODAY, None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_a_future_date_of_birth_falls_back_to_the_ic(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                 [["ALICE TAN", "012-3456789", IC_TODAY, datetime(2030, 10, 14)]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(wishes(sender)) == 1
+
+
+def test_a_folder_as_details_file_says_so(tmp_path):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
+    (tmp_path / DETAILS).mkdir()
+    book = load_book(path, TODAY)
+    assert book.ok and any("is a folder, not a file" in i.text for i in book.issues)
+
+
+def test_full_width_digits_and_excel_error_rows(tmp_path):
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "０１２-３４５６７８９", "F", 101, "SV"],
+                               ["#N/A", "#N/A", "#N/A", None, None, None]])
+    make_companion(path)
+    book = load_book(path, TODAY)
+    assert [c.phone for c in book.customers] == ["60123456789"]
+    assert any("only Excel errors" in i.text for i in book.issues)
+    assert dob_from_ic(float("inf"), TODAY) is None and dob_from_ic(float("nan"), TODAY) is None
+
+
+def add_column(path, heading, values):
+    """An extra column (e.g. IC NO) after the shop file's headings; values for rows 2, 3, ..."""
+    def apply(wb):
+        ws = wb.active
+        col = ws.max_column + 1
+        ws.cell(1, col, heading)
+        for r, value in enumerate(values, start=2):
+            ws.cell(r, col, value)
+    edit_workbook(path, apply)
+
+
+def test_ic_numbers_in_the_customer_file_itself_give_one_wish_without_a_details_file(tmp_path, make_runner):
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", None, 101, "SV"],
+                               [EARLIER, "ALICE TAN", "012-3456789", None, 90, "C/L"],    # repeated, older visit
+                               [COLLECTED, "BOB ONG", "012-5550001", "M", 102, "SV"],
+                               [COLLECTED, "CHUA KIM", "012-5550002", "F", 103, "SV"]])
+    add_column(path, "NRIC", [IC_TODAY.replace("5678", "5670"), "901014145670", "800101-14-5679", None])
+    make_companion(path)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [t[:30] for _, t in wishes(sender)] == ["Happy birthday, Ms. ALICE! War"]     # even IC digit: Ms.
+    text = " ".join(i.text for i in book.issues)
+    assert "3 birth dates read" in text and "1 have no IC number" in text
+
+
+def test_customer_file_ic_and_details_file_must_agree(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                 [["ALICE TAN", "012-3456789", "800101-14-5678", None]])
+    add_column(path, "IC NO", [IC_TODAY])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []
+    assert any("2 different birth dates" in i.text for i in book.issues)
+
+
+def test_a_birthday_heading_in_the_customer_file_goes_through_the_once_a_year_check(tmp_path, make_runner):
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                               [EARLIER, "ALICE  TAN", "017-5550003", "F", 90, "SV"]])      # same person, old number
+    add_column(path, "BIRTHDAY", [datetime(1990, 10, 14), datetime(1990, 10, 14)])
+    make_companion(path)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]                                # once, latest number

@@ -20,7 +20,7 @@ logged-in WhatsApp Web page, matters most and is unproven. If it fails, it fails
 
 | Check | Result |
 |---|---|
-| Automated tests (`pytest`, ~11 min) | 455 pass (13 Dec) |
+| Automated tests (`pytest`, ~11 min) | 493 pass (13 Dec) |
 | Adversarial runtime tests (`tests/test_adversarial_runtime.py`) | 33: crashes, races, DB faults, clock edges, cap at midnight, file swaps |
 | Adversarial input tests (`tests/test_adversarial_input.py`) | ~160 cases: phones, dates, names, templates, layouts, settings, opt-out, invariant 1 |
 | Sender mechanics against a local mock page | Pass, including "old draft in the box is never sent" |

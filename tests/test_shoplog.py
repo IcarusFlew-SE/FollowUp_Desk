@@ -75,7 +75,7 @@ def test_the_shops_file_is_recognised_and_loaded_as_it_is(log_xlsx):
     assert is_shop_log(log_xlsx)
     book = load_book(log_xlsx, TODAY)
     assert book.ok and book.settings_file == str(settings_file_for(log_xlsx))
-    assert len(book.rules) == 8 and len(book.messages) == 5
+    assert len(book.rules) == 10 and len(book.messages) == 7
     names = [c.name for c in book.customers]
     assert "NO PHONE" not in names                       # skipped with an error, never guessed
     assert len(names) == 12                              # the 40 formula-only rows are not customers

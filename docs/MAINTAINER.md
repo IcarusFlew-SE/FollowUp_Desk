@@ -23,7 +23,7 @@ Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.
 |---|---|---|
 | `__main__.py` | Starts app, demo or `--check`; blocks a second copy (port 47653) | `main`, `check` |
 | `config.py` | Chosen file, ON/OFF, the two logs | `AppConfig`, `data_dir` |
-| `workbook.py` | Reads and checks both Excel files, phones, dedup | `load_book`, `_parse_log_rows`, `read_phone`, `_merge_name_typos` |
+| `workbook.py` | Reads and checks both Excel files, phones, dedup | `load_book`, `_parse_log_rows`, `read_phone`, `_merge_name_typos`, `_read_details`, `_attach_birthdays` |
 | `domain.py` | Pure rules: who is due and when; fills in messages | `evaluate`, `typed_due`, `render` |
 | `runner.py` | One sending round, safety checks in fixed order | `Runner.plan`, `Runner.cycle`, `send_summary` |
 | `store.py` | Send ledger; once-only guarantee | `claim`, `finish`, `recover_pending`, `resolve` |
@@ -85,6 +85,8 @@ compare SHA-256 of the DUE / MISSED / PROBLEM lines. Counts and hashes only; not
 
 Rules: adults F1 (DOC+14) and F3 (DOC+270) share series `FU1` / `FU2`; children K1-K6 (DOC+180 to +1080) have **no** series,
 so each check-up is its own message. F2 / F4 are retired but stay in the file switched off, so their history still counts.
+Birthdays B1 / B2 (Yearly on `birthday`, series `BDAY`) need `details_file`; the wish is keyed on `Customer.yearly_person`
+(phone of the earliest collection + birth date) via `Due.who`.
 
 **Settings files made before 14 Nov 2026** lack `due_column` and K1-K6. Easiest: rename the old file, pick the customer file again
 (a fresh settings file is made), and copy the shop's wording across. Back up first.

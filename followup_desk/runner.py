@@ -125,7 +125,7 @@ class Runner:
         seen: set[tuple[str, str, str]] = set()
         # follow-ups first: a big scheduled broadcast must never push a follow-up into Missed
         for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.due_date, d.customer.id, d.rule.id)):
-            ledger = self.store.ledger_id(item.customer.key)
+            ledger = self.store.ledger_id(item.who)
             key = (ledger, item.rule.ledger_series, item.period_key)
             if key in blocked or key in seen:
                 continue                       # already sent / in flight / needs checking, or the
@@ -167,7 +167,7 @@ class Runner:
                                                     datetime.combine(day, time(23, 59), zone), start, 0)
                       if d.due_date == day]
             for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.customer.id, d.rule.id)):
-                key = (self.store.ledger_id(item.customer.key), item.rule.ledger_series, item.period_key)
+                key = (self.store.ledger_id(item.who), item.rule.ledger_series, item.period_key)
                 if key in blocked or key in seen:
                     continue
                 seen.add(key)
@@ -285,7 +285,7 @@ class Runner:
                 break
 
             item = planned.due
-            row = self.store.claim(self.store.ledger_id(item.customer.key), item.rule.id, item.period_key,
+            row = self.store.claim(self.store.ledger_id(item.who), item.rule.id, item.period_key,
                                    item.due_date, day, now_utc)
             if row is None:
                 continue                       # lost a race: someone already claimed it

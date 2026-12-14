@@ -48,6 +48,8 @@ class Customer:
     person: str = ""              # identity for the once-only ledger; blank = use `id`.
                                   # The shop's own log has one row per collection, so several rows
                                   # can be the same person: they share this key and are messaged once.
+    yearly_person: str = ""       # identity for Yearly rules (birthdays): phone + birth date, so two spellings of
+                                  # one name get one wish a year. Blank = `key`.
 
     @property
     def key(self) -> str:
@@ -111,6 +113,13 @@ class Due:
     period_key: str
     state: DueState
 
+    @property
+    def who(self) -> str:
+        """The ledger identity this message is counted under."""
+        if self.rule.when is When.YEARLY and self.customer.yearly_person:
+            return self.customer.yearly_person
+        return self.customer.key
+
 
 # ----------------------------------------------------------------------------- rule engine
 
@@ -172,10 +181,9 @@ def evaluate(customers: Iterable[Customer], rules: Sequence[Rule], today: date,
     shop with years of history cannot trigger a flood of old messages.
     """
     out: list[Due] = []
+    eligible = [c for c in customers if c.eligible]     # once, not once per rule (Coming up calls this daily x 14)
     for rule in rules:
-        for c in customers:
-            if not c.eligible:
-                continue
+        for c in eligible:
             if rule.audience is not Audience.ALL and rule.audience.value != c.kind.value:
                 continue
             base = c.dates.get(rule.date_column)

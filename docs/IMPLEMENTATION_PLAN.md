@@ -87,7 +87,7 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | E9 | CI on 3.11 + ruff (R8) | Catches regressions before a release | S |
 | E10 | Official Cloud API sender (Option B) | Only if the number is banned or the shop wants compliance | M |
 
-Not proposed (scope creep or against the design): in-app message editor, reply inbox, birthday messages, themes, evasion features.
+Not proposed (scope creep or against the design): in-app message editor, reply inbox, themes, evasion features.
 
 ## 6. Questions still open
 

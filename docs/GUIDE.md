@@ -67,8 +67,20 @@ Each row with a DOC (Date of Collection) is one collection. A row is a child's c
 | Adult | 1st follow-up | On the date in the **1ST FOLLOW UP** column. Normally DOC + 14 days. |
 | Adult | 2nd follow-up | On the date in the **2ND FOLLOW UP** column. Normally DOC + 270 days, about 9 months. |
 | Child (sent to the parent) | Six check-ups | One every 6 months for 3 years, on the dates in **KID FOLLOW UP 1** to **6** (DOC + 180, 360, 540, 720, 900 and 1,080 days). Rules K1 to K6. |
+| Anyone (a child's goes to the parent) | Birthday wishes (optional) | On the birthday, once a year, when FOLLOW UP.xlsx has an IC NO column or you name your customer details file in `details_file`. Rules B1 and B2. |
+
+**Birthdays.** The birthday is worked out from the customer's **Malaysian IC number** (MyKad, e.g. 901014-14-5678: the first six digits are the birth date, 14 Oct 1990; the last digit is odd for a man, even for a woman). The simplest way: add a column headed **IC NO** (or NRIC, MYKAD, DOB, DATE OF BIRTH) to FOLLOW UP.xlsx and type the IC number on the customer's row; nothing else to set. An old IC, a passport number or a typo gives no birthday. The app can also read a second file, for example the customer list exported from your sales system, with an **IC number** or a **date of birth** for each customer. Put it in the same folder as FOLLOW UP.xlsx and type its file name in `details_file` (Settings). The app only reads it, never changes it, and keeps nothing from it except the birth date while it runs. Common headings (for example CUSTOMER NAME, MOBILE, NRIC, DATE OF BIRTH) are found automatically. If two columns could match (for example PHONE and MOBILE), birthdays stay off until you type the one to use in the matching `details_col_` setting. A date of birth typed as text, such as 03/04/1990, is read day-first or month-first from the other dates in its column; if the column does not show which way it is written, that date is not used (the IC number is used instead, if there is one). Typing dates as Excel dates avoids this.
+- Each customer is matched by **CONTACT NO** and the **same NAME** (spaces, capitals and punctuation do not matter: `Tan, Mei-Ling` = `TAN MEI LING`). A name one letter different is NOT matched, because a mother and daughter on one phone can be one letter apart; correct the spelling to get the birthday message. A name alone is never enough.
+- The birth date comes from the date of birth column, or else from the first 6 digits of the IC number (YYMMDD). An old IC or a passport number has no birth date.
+- One wish a year per person, even if they are on many rows, their name is spelled two ways, or they used two numbers (then the number on their latest collection gets it).
+- Nothing is sent, and **Data check** says why, when the date of birth and the IC number disagree, when one number has two different birth dates for the same name, or when the file cannot be read. Follow-ups carry on as normal.
+- A customer stopped on the Opt-out sheet or with STOP in a STATUS cell on any of their rows gets no birthday message.
+
+**Look-alike customers.** Data check lists (1) the same name on several numbers (a mistyped number: correct it; a changed number: nothing to do), (2) the same number and DOC with names that differ only slightly (treated as one person) and (3) the same person in the details file with two numbers or two birth dates. Sort FOLLOW UP.xlsx by NAME, then by CONTACT NO, to see them side by side.
 
 **Mr. and Ms.** The app reads the **GENDER** column (M or F). Wherever a message says `{name}`, an adult with M is greeted as "Mr." and one with F as "Ms." followed by the **first word** of the name (TAN AH KOW becomes "Mr. TAN"; an initial such as "A. RAHMAN" keeps the full name). A blank gender, a name that already starts with a title (MRS, DR and so on), or a child gives the full name with no title. To turn this off, set `title_names` to **No** in Settings.
+
+**Gender from the IC.** An adult with a blank GENDER gets Mr. or Ms. from the last digit of their IC number in the details file (odd = Mr., even = Ms.). A GENDER you typed is never changed, and children are not affected.
 
 ### Which date is used
 
@@ -723,6 +735,10 @@ Each row is one message rule. These columns control timing:
 | `col_customer_type` | CUSTOMER TYPE | Optional. If you add a column with this heading to the customer file and type ADULT or KID in a row, that decides for the row, whatever ITEM TYPE says. Leave the column out if you do not need it. |
 | `future_days_allowed` | 60 | A DOC further ahead than this is treated as a typo. |
 | `customer_sheet` | (blank) | Blank means read every sheet with the right headings. Or type one sheet's name. |
+| `details_file` | (blank) | Optional. The file name of your customer details file (IC numbers or dates of birth), in the same folder as FOLLOW UP.xlsx. Blank means no birthday messages. |
+| `details_col_name`, `details_col_phone`, `details_col_ic`, `details_col_dob` | NAME, CONTACT NO, IC NO, DOB | The headings in the details file. Common headings (e.g. CUSTOMER NAME, MOBILE, NRIC, DATE OF BIRTH) are found automatically; type the file's own heading here only if two columns could match or the heading is unusual. Only one of IC NO and DOB is needed. |
+
+**Settings files made before 13 Dec 2026** do not have the birthday rows. Add them by hand (on a backup): Messages rows `birthday_adult` and `birthday_child`, Rules rows B1 and B2 (when = Yearly, date_column = birthday, offset_days 0, grace_days 2, series BDAY) and the `details_file` setting. A new settings file made with **Choose a different file** has them already.
 
 The settings starting with `col_` hold your customer file's headings: `col_date` is DOC, `col_name` is NAME, and so on. Change them only if a heading is ever renamed.
 
@@ -910,6 +926,7 @@ Do not copy the `wa-profile` folder.
 ### Privacy
 
 - `state.db` holds no names, phone numbers or message text. It only holds scrambled codes, dates and results.
+- The customer details file (IC numbers) is only read. The app uses the IC for the birth date and Mr./Ms. while it runs and never saves the IC or the birth date anywhere.
 - The log shows receipt numbers and partly hidden phone numbers only.
 
 [Back to contents](#contents)

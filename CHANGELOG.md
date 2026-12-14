@@ -7,6 +7,76 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-13 (d): Birthdays from an IC NO column in the customer file
+
+### Changed
+- FOLLOW UP.xlsx may have its own IC NO (or NRIC, MYKAD, DOB, DATE OF BIRTH...) column: the birth date and sex are read from the MyKad number on each row, exactly like the details file's (same heading settings `details_col_ic`/`details_col_dob`, same date-order and DOB-vs-IC checks), so birthdays work without a details file. Both sources together: their dates are pooled per phone + same name; a disagreement means no wish (listed).
+- A BIRTHDAY heading in the customer file is no longer read row by row as a date; birth dates only reach the Yearly rules through the once-a-year grouping (before, it would have skipped it).
+- Data check wording names both places (customer file or details file); the gender count is under "Birthday messages".
+- The real customer file has no IC column today (headings counted only), so nothing changes until the shop adds one.
+
+### Verified
+- 3 new tests (38 in `tests/test_birthdays.py`): IC column only, IC column vs details file disagreeing, BIRTHDAY heading wished once on the latest number. Mutation checks 2 of 2 killed. Real-file replay byte-identical on 3 dates.
+
+## [Unreleased] - 2026-12-13 (c): Details file: common headings, date order, gender from IC
+
+### Changed
+- Details file: common headings are found without typing settings (name: CUSTOMER NAME, customer_name, nama...; phone: MOBILE, H/P NO, TEL...; IC: NRIC, MYKAD...; DOB: DATE OF BIRTH, BIRTH_DATE...). The configured heading wins when present. If two synonyms of one role are in the heading row, birthdays are off with an error naming them and the setting to type.
+- Text dates in the DOB column (a/b/yyyy): a part above 12 settles the order, and the column's order is used for the rest. If the order is unproven or conflicting, a date with both parts 12 or less (and different) is not used; the IC number is used or no birthday is sent, and the count is in the birth dates read issue.
+- Gender from the IC: for a 12-digit MyKad number, the last digit gives M (odd) or F (even). An adult with a blank GENDER whose matched details entries all agree on a sex gets Mr./Ms. on every row (not only the birthday row). A typed GENDER is never changed; children are not titled. One info issue gives the count.
+- `template.py` and `docs/GUIDE.md`: the details_col_ settings say common headings are found automatically.
+
+### Verified
+- 18 new tests in `tests/test_birthdays.py` (35 in the file; 7 from the review fixes, 5 of 5 of those mutation-killed): synonyms, configured-wins, ambiguity, date order, ambiguous dates, gender from IC, typed gender kept (M/F and other), child not titled.
+- Mutation checks: 8 of 8 new guards killed (synonyms off, ambiguity ignored, configured not first, no order evidence, ambiguous date used, gender off, typed gender overwritten, child titled).
+
+### Changed after review (sub-agent deep review, worst-case and speed runs)
+- Birthday and gender matching need the SAME name (spaces, case, punctuation ignored), not a similar one: a mother and
+  daughter on one phone can be one letter apart. A typo now means no wish (recoverable) instead of a wrong one.
+- The yearly key uses the number of the person's EARLIEST collection: a new number (even one sorting lower) never
+  re-sends a wish already sent (was: lowest number, a real duplicate in the worst-case run).
+- Opt-out on ANY of a person's numbers stops their wish (the Opt-out sheet is read before birthdays are attached).
+- A future typed date of birth falls back to the IC; a details_file that is a folder says so; unreadable details-file
+  phones are counted; plain wording instead of 'details_col_ settings'; infinite/NaN IC cells cannot crash.
+- Shop log: full-width digits in phones (０１２) are read (reverses the 10 Dec adversarial test that held them; Arabic-Indic digits are still held); rows of Excel errors only (#N/A) are counted in one warning
+  instead of dropped silently; a line break inside a name becomes a space; the gender count is per person.
+- `domain.evaluate` filters eligible customers once, not once per rule (Coming up runs it 14 times per refresh).
+
+### Gaps
+- Speed at 20,000 rows: a refresh is ~19 s (openpyxl reading ~10 s, Coming up ~8 s). The real file (~1,600 rows) takes
+  about 1 s. Not done: caching the Book by file mtime/size, and computing Coming up only when its tab is open.
+- A person whose older collection (earlier DOC) is typed in after the wish, on another number, could get it again
+  within the 2-day window (same class as W2/W3). Twins or two people with one number and one birth date get one wish.
+- The IC place-of-birth code is not checked (a mislabelled phone column could read as dates).
+- Clash rows (DOB and IC disagree) still give no gender, as they give no birthday: the IC is not trusted for them.
+
+## [Unreleased] - 2026-12-13 (b): Birthday messages from a customer details file; look-alike customers listed
+
+### Changed
+- Optional second file (`details_file`, e.g. a POS export) read like the shop's file: a copy, read-only. Headings are
+  settings (`details_col_name/phone/ic/dob`). Birth date = DOB column, else the MyKad IC's YYMMDD; IC never stored.
+- Each shop-log person is matched by phone + similar name (changed to the same name in (c)). Unclear (DOB/IC disagree, two birth
+  dates for one name and number) = no wish, listed in Data check. A missing or unreadable details file only stops birthdays.
+- Once a year per person: people with the same birth date and the same phone or the same name are one person. The date
+  sits on their latest row only, and the wish is keyed on phone + birth date (`Customer.yearly_person`, `Due.who`), so a
+  newer row spelled differently never repeats it. STOP on any of their rows = no wish.
+- Starter settings: rules B1 (adults) and B2 (children, to the parent), series BDAY, Yearly, grace 2 days; two messages.
+- Data check lists the same name on several numbers (look-alike customers).
+
+### Verified
+- 17 new tests (`tests/test_birthdays.py`), mutation-checked (5 of 5 guards killed). Full suite: 472 pass.
+- Real-file replay (5 Dec 2026, 1 Mar 2027, 20 Nov 2027): DUE/MISSED/PROBLEM output byte-identical; 8 new
+  "same name, different numbers" notes in Data check.
+
+### Gaps
+- The client's settings file has no B1/B2 rows or `details_file`: added by hand (GUIDE section 9). The real POS export's
+  headings are not known yet; defaults are NAME, CONTACT NO, IC NO, DOB.
+- Twins on one parent's number with the same birth date get one wish between them. Customers aged 100+ read as born this
+  century (only day and month are used, so harmless). A person on two numbers, one of them on the Opt-out sheet, is still
+  wished on the other number.
+
+---
+
 ## [Unreleased] - 2026-12-13: Repository cleanup and worst-case audit
 
 ### Changed

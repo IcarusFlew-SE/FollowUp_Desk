@@ -13,7 +13,7 @@ The weak spots are outside the code: the unofficial WhatsApp route (ban risk, un
 | Layer | Score | One-line reason |
 |---|---|---|
 | Architecture | Strong | Pure rules, one writer thread, ledger before send; easy to test and reason about |
-| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 455 tests incl. adversarial |
+| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 493 tests incl. adversarial |
 | Input handling (staff typing) | Good | Bad rows skipped and listed; a few judgement calls need owner input (section 6) |
 | Sending (WhatsApp Web) | Watch | Unofficial; live page unproven until the pilot |
 | Security and privacy | Good | Pseudonymous ledger, masked logs; dependency pinning and log scrubbing could be tighter |

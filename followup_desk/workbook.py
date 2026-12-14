@@ -7,9 +7,11 @@ temporary copy so an open Excel window can never block or be corrupted by the ap
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import shutil
 import tempfile
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
@@ -185,7 +187,7 @@ def read_phone(raw: Any, country_code: str) -> tuple[str | None, str]:
     neither 0 nor '+' is read only when its country is clear; otherwise it is None with a note (held, not guessed:
     '6593870011' once became 60 65..., a stranger).
     """
-    text = re.sub(r"\([^)]*\)", " ", cell_text(raw))           # drop notes in brackets
+    text = re.sub(r"\([^)]*\)", " ", unicodedata.normalize("NFKC", cell_text(raw)))   # drop notes in brackets; ０１２ = 012
     parts = [p for p in re.split(r"[/,;]", text) if re.search(r"\d", p)]
     if not parts:
         return None, ""
@@ -384,21 +386,33 @@ def _apply_opt_out(rows: list[list[Any]] | None, customers: list[Customer], sett
     """
     if not rows:
         return customers
-    headers, records = table(rows)
-    if "phone" not in headers:   # an unreadable opt-out list must never let opted-out people be messaged
+    stopped = _opt_out_phones(rows, settings.country_code, issues)
+    if stopped is None:          # an unreadable opt-out list must never let opted-out people be messaged
         issues.append(Issue("error", "Opt-out sheet", "missing column 'phone', so the opt-out list cannot be read; "
                                                       "NOBODY is messaged until the heading 'phone' is back"))
         return [replace(c, active=False) for c in customers]
+    return [replace(c, active=False) if c.phone in stopped and c.active else c for c in customers]
+
+
+def _opt_out_phones(rows: list[list[Any]] | None, country_code: str, issues: list[Issue] | None = None) -> set[str] | None:
+    """The numbers on the Opt-out sheet; None when the sheet has no 'phone' column (then nobody may be messaged)."""
+    if not rows:
+        return set()
+    headers, records = table(rows)
+    if "phone" not in headers:
+        return None
     stopped: set[str] = set()
     for number, rec in records:
         if not cell_text(rec.get("phone")):
             continue
-        phone = normalize_phone(rec.get("phone"), settings.country_code)
+        phone = normalize_phone(rec.get("phone"), country_code)
         if phone is None:
-            issues.append(Issue("warning", f"Opt-out row {number}", "not a valid phone number"))
+            if issues is not None:
+                issues.append(Issue("warning", f"Opt-out row {number}", "not a valid phone number; fix it so this "
+                                                                        "customer is not messaged"))
         else:
             stopped.add(phone)
-    return [replace(c, active=False) if c.phone in stopped and c.active else c for c in customers]
+    return stopped
 
 
 # ----------------------------------------------------------------------------- the shop's own customer log
@@ -417,7 +431,16 @@ LOG_COLUMN_DEFAULTS = {          # Settings key -> heading in the shop's file (a
 }
 ADULT_WORDS = {"adult", "dewasa"}
 CHILD_WORDS = {"kid", "kids", "child", "children", "anak"}
-LOG_DEFAULTS = {**LOG_COLUMN_DEFAULTS, "child_item_types": "KID", "customer_sheet": "", "future_days_allowed": "60"}
+DETAILS_DEFAULTS = {             # the optional customer-details file (e.g. a POS export) that gives birth dates
+    "details_file": "",          # file name, in the same folder as the shop's file; blank = no birthday messages
+    "details_col_name": "NAME",
+    "details_col_phone": "CONTACT NO",
+    "details_col_ic": "IC NO",   # MyKad number: its first 6 digits are the birth date (YYMMDD)
+    "details_col_dob": "DOB",    # a typed birth date wins over the IC number
+}
+LOG_DEFAULTS = {**LOG_COLUMN_DEFAULTS, **DETAILS_DEFAULTS, "child_item_types": "KID", "customer_sheet": "",
+                "future_days_allowed": "60"}
+BIRTHDAY = "birthday"            # the date column birthday rules use; filled in from the details file
 PERSON_SALT = "followup-desk|person|"
 OPTED_OUT_WORDS = {"opted_out", "opt_out", "optout", "stop", "inactive"}
 
@@ -509,16 +532,29 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date) 
 
     def customers_for(date_columns: set[str], issues: list[Issue], due: Mapping[str, tuple[str, int]]) -> list[Customer]:
         customers: list[Customer] = []
+        details = _read_details(path.parent, opt, settings.country_code, today, issues)
         for position, (name, rows, index, headers) in enumerate(found):
             customers += _parse_log_rows(
-                rows[index + 1:], index + 2, headers, cols, children, date_columns | {cols["col_date"]},
+                rows[index + 1:], index + 2, headers, cols, children, (date_columns - {BIRTHDAY}) | {cols["col_date"]},
                 settings, today, future_days, issues,
                 label=f"Customer file sheet '{name}'" if several else "Customer file",
                 row_id_prefix=f"{name}:" if position else "",    # the first sheet keeps its ROW ids
                 due=due, titles={norm_key(c): cell_text(c) for c in rows[index] if c is not None})
+        births = _own_birth_entries(found, cols, opt, settings.country_code, today, several, issues)
+        for phone, entries in (details or {}).items():
+            births.setdefault(phone, []).extend(entries)
+        if details is not None or births:
+            stopped = _opt_out_phones(conf.get("opt_out"), settings.country_code)
+            return _attach_birthdays(customers, births, cols["col_date"], cols["col_gender"], issues,
+                                     stopped if stopped is not None else {c.phone for c in customers})
+        if BIRTHDAY in date_columns:
+            issues.append(Issue("info", "Birthday messages", f"A birthday rule is on, but the customer file has no "
+                                                             f"{opt('details_col_ic')} (IC number) or "
+                                                             f"{opt('details_col_dob')} column and the setting "
+                                                             "details_file is blank, so no birthday messages are sent"))
         return customers
 
-    columns = {h for _, _, _, headers in found for h in headers if h}
+    columns = {h for _, _, _, headers in found for h in headers if h} | {BIRTHDAY}
     return _assemble(conf, settings, columns, customers_for, settings_file=str(conf_path))
 
 
@@ -608,15 +644,19 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
     groups: dict[tuple[str, date | None], list[int]] = {}
     kinds: dict[str, dict[Kind, list[int]]] = {}         # person -> kind -> row numbers (adult/child mix-ups)
     names: dict[str, str] = {}
+    numbers_of: dict[str, dict[str, list[int]]] = {}       # spelled name -> phone -> row numbers
     item_counts: Counter = Counter()                       # (ITEM TYPE, kind) -> rows
     countries: Counter = Counter()                         # country name -> rows
     doc_col = cols["col_date"]
     reader = _RowDates(doc_col, date_columns, due or {}, titles or {}, today, future_days, issues)
+    errors = 0                                             # rows whose DOC, NAME and CONTACT NO are all Excel errors
     for number, row in enumerate(rows, start=first_row):
         rec = {h: v for h, v in zip(headers, row) if h}
         if not any(cell_text(rec.get(cols[k])) for k in ("col_date", "col_name", "col_phone")):
+            errors += any(_EXCEL_ERROR.fullmatch(str(rec.get(cols[k]) or "").strip())
+                          for k in ("col_date", "col_name", "col_phone"))
             continue
-        name = cell_text(rec.get(cols["col_name"]))
+        name = " ".join(cell_text(rec.get(cols["col_name"])).split())     # a line break inside a cell is a space
         where = f"{label} row {number}" + (f" ({name})" if name else "")
         if not name:
             issues.append(Issue("error", where, "NAME is empty; no messages for this row"))
@@ -661,6 +701,7 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
         groups.setdefault((person, dates.get(doc_col)), []).append(number)
         kinds.setdefault(person, {}).setdefault(kind, []).append(number)
         names[person] = name
+        numbers_of.setdefault(spelled(name), {}).setdefault(phone, []).append(number)
         text = {k: cell_text(v) for k, v in rec.items()}
         text["name"] = name
         if kind is Kind.ADULT and not text.get("title"):   # a child's message goes to the guardian, whose gender is unknown
@@ -671,6 +712,9 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
             active=status not in OPTED_OUT_WORDS, text=text, dates=dates, person=person,
         ))
     reader.finish()
+    if errors:
+        issues.append(Issue("warning", label, f"{errors:,} rows have only Excel errors (such as #N/A) in DOC, NAME and "
+                                              "CONTACT NO, so they are skipped. Fix the formulas or type the values"))
     for (_, doc), numbers in groups.items():
         if len(numbers) > 1:
             when = f" on DOC {doc:%d %b %Y}" if doc else ""
@@ -684,6 +728,13 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
                                 f"The same name and number is a child on row(s) {', '.join(map(str, child[:3]))} and an "
                                 f"adult on row(s) {', '.join(map(str, adult[:3]))}, so both kinds of message apply. "
                                 "If one is wrong, correct ITEM TYPE (or type ADULT or KID in a CUSTOMER TYPE column)"))
+    for name, phones in numbers_of.items():
+        if len(phones) > 1:
+            seen_on = sorted(rows[0] for rows in phones.values())
+            issues.append(Issue("info", f"{label} rows {', '.join(map(str, seen_on[:6]))} ({name})",
+                                f"The same name has {len(phones)} different numbers, so each number is messaged "
+                                "on its own. If it is one person who changed number, that is fine; if a number is "
+                                "mistyped, correct it"))
     if item_counts:
         shown = sorted(item_counts.items(), key=lambda kv: (-kv[1], kv[0][0]))
         parts = [f"{item or '(blank)'} {count:,}" + (" (child)" if kind is Kind.CHILD else "")
@@ -714,10 +765,8 @@ def _merge_name_typos(customers: list[Customer], doc_col: str, groups: Mapping[t
     for (_, doc), people in by_visit.items():
         ordered = sorted(people)
         for i, person in enumerate(ordered):
-            spelled = re.sub(r"\s+", " ", names[person]).strip().upper()
             for earlier in ordered[:i]:
-                other = re.sub(r"\s+", " ", names[earlier]).strip().upper()
-                if SequenceMatcher(None, spelled, other).ratio() >= NAME_TYPO_RATIO:
+                if similar(names[person], names[earlier]):
                     alias[person] = alias.get(earlier, earlier)
                     rows = sorted(groups.get((earlier, doc), []) + groups.get((person, doc), []))
                     issues.append(Issue("warning", f"{label} rows {', '.join(map(str, rows[:6]))} "
@@ -730,6 +779,315 @@ def _merge_name_typos(customers: list[Customer], doc_col: str, groups: Mapping[t
         return customers
     return [replace(c, person=alias[c.person]) if c.kind is Kind.ADULT and c.person in alias else c
             for c in customers]
+
+
+def spelled(name: str) -> str:
+    return re.sub(r"\s+", " ", name).strip().upper()
+
+
+def _bare(name: str) -> str:
+    """The name without spaces, punctuation or case: 'Tan, Mei-Ling' = 'TAN MEILING'. Letters of any script are kept."""
+    return re.sub(r"[\W_]+", "", name).upper()
+
+
+def similar(a: str, b: str) -> bool:
+    return SequenceMatcher(None, spelled(a), spelled(b)).ratio() >= NAME_TYPO_RATIO
+
+
+# ----------------------------------------------------------------------------- birthdays (customer-details file)
+
+def _ic_digits(raw: Any) -> str | None:
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        if isinstance(raw, float) and not math.isfinite(raw):
+            return None
+        digits = f"{int(raw):012d}"                       # Excel stored it as a number and dropped a leading 0
+    else:
+        digits = re.sub(r"[\s-]", "", cell_text(raw))
+    return digits if re.fullmatch(r"\d{12}", digits) else None
+
+
+def sex_from_ic(raw: Any) -> str:
+    """'M' or 'F' from the last digit of a MyKad number (odd = male); '' when there is no 12-digit number."""
+    digits = _ic_digits(raw)
+    return "" if digits is None else ("M" if int(digits[-1]) % 2 else "F")
+
+
+def dob_from_ic(raw: Any, today: date) -> date | None:
+    """Birth date from a Malaysian MyKad number (YYMMDD-PB-NNNN). None for an old IC, a passport or a typo.
+    shortcut: someone aged 100+ reads as born this century; harmless, a birthday only needs the day and month."""
+    digits = _ic_digits(raw)
+    if digits is None:
+        return None
+    yy, mm, dd = int(digits[:2]), int(digits[2:4]), int(digits[4:6])
+    for year in (2000 + yy, 1900 + yy):
+        try:
+            born = date(year, mm, dd)
+        except ValueError:
+            continue
+        if born <= today:
+            return born
+    return None
+
+
+DETAILS_SYNONYMS = {       # common headings per role, compared with norm_key; the configured heading always wins
+    "name": ("name", "customer", "customer_name", "cust_name", "full_name", "nama"),
+    "phone": ("contact_no", "contact", "contact_number", "phone", "phone_no", "phone_number", "mobile", "mobile_no",
+              "hp", "hp_no", "h_p", "h_p_no", "handphone", "tel", "tel_no", "telephone", "no_tel"),
+    "ic": ("ic", "ic_no", "nric", "nric_no", "mykad", "mykad_no", "ic_number", "no_ic", "new_ic", "new_ic_no"),
+    "dob": ("dob", "date_of_birth", "birth_date", "birthdate", "birthday", "tarikh_lahir"),
+}
+_SLASH_DATE = re.compile(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})")
+
+
+def _details_heading(headers: list[str], configured: str, role: str) -> list[str]:
+    """The heading(s) that could be this role: the configured one alone if present, else the common synonyms present."""
+    if configured in headers:
+        return [configured]
+    return [s for s in DETAILS_SYNONYMS[role] if s in headers]
+
+
+def _details_heading_row(sheets: Mapping[str, list[list[Any]]], want: Mapping[str, str]):
+    """(rows, index, headers, candidates) of the first row in the first 10 of any sheet with a name, a phone and an
+    IC or DOB column; None when there is none."""
+    for rows in sheets.values():
+        for index, row in enumerate(rows[:10]):
+            headers = [norm_key(c) if c is not None else "" for c in row]
+            cands = {role: _details_heading(headers, want[role], role) for role in DETAILS_SYNONYMS}
+            if cands["name"] and cands["phone"] and (cands["ic"] or cands["dob"]):
+                return rows, index, headers, cands
+    return None
+
+
+def _slash_parts(raw: Any) -> tuple[int, int, int] | None:
+    match = _SLASH_DATE.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+def _dob_order(values: list[Any]) -> str | None:
+    """'dmy' or 'mdy' when the column's text dates prove one order (a first part above 12 is a day, a second is a month).
+    None when there is no such evidence or it conflicts."""
+    parts = [p for p in map(_slash_parts, values) if p]
+    day_first = any(a > 12 for a, _, _ in parts)
+    month_first = any(b > 12 for _, b, _ in parts)
+    if day_first != month_first:
+        return "dmy" if day_first else "mdy"
+    return None
+
+
+def _typed_dob(raw: Any, order: str | None) -> tuple[date | None, bool]:
+    """(birth date, ambiguous) for a DOB cell. An ambiguous text date (both parts 12 or less, different, order unproven)
+    gives (None, True): it is not used. Raises ValueError for a cell that is not a date."""
+    parts = _slash_parts(raw)
+    if parts is None:
+        return parse_date(raw), False
+    a, b, year = parts
+    if a > 12:
+        day, month = a, b
+    elif b > 12 or order == "mdy":
+        day, month = b, a
+    elif order == "dmy" or a == b:
+        day, month = a, b
+    else:
+        return None, True
+    try:
+        born = date(year, month, day)
+    except ValueError as e:
+        raise ValueError(f"not a valid date: {raw!r}") from e
+    return parse_date(born), False
+
+
+def _read_details(folder: Path, opt: Any, country_code: str, today: date,
+                  issues: list[Issue]) -> dict[str, list[tuple[str, date, str]]] | None:
+    """The optional customer-details file: phone -> [(name, birth date, sex)]. Read from a copy and never changed, like the
+    shop's file. A problem here only switches birthday messages off (listed in Data check); follow-ups go on.
+    The IC number is used for the birth date and sex only and is never kept."""
+    file_name = opt("details_file").strip()
+    if not file_name:
+        return None
+    where = "Birthday messages"
+    if (folder / file_name).is_dir():
+        issues.append(Issue("error", where, f"details_file '{file_name}' is a folder, not a file. Type the file's name, "
+                                            "e.g. Customer Details.xlsx. Birthday messages are off until then."))
+        return None
+    sheets, failed = _open(folder / file_name, f"customer details file '{file_name}'")
+    if failed:
+        issues.append(Issue("error", where, failed.fatal[0] + " Birthday messages are off until it can be read."))
+        return None
+    assert sheets is not None
+    want = {role: norm_key(opt(f"details_col_{role}")) for role in DETAILS_SYNONYMS}
+    located = _details_heading_row(sheets, want)
+    if located is None:
+        issues.append(Issue("error", where, f"'{file_name}' has no heading row with {opt('details_col_name')}, "
+                                            f"{opt('details_col_phone')} and {opt('details_col_ic')} or "
+                                            f"{opt('details_col_dob')}. Common headings such as CUSTOMER, MOBILE, NRIC "
+                                            "or DATE OF BIRTH are recognised too. Birthday messages are off. Type the "
+                                            "file's own headings in the Settings rows details_col_name, details_col_phone, "
+                                            f"details_col_ic and details_col_dob in '{SETTINGS_FILE_NAME}'"))
+        return None
+    rows, index, headers, cands = located
+    for role, found in cands.items():
+        if len(found) > 1:
+            titles = {norm_key(c): cell_text(c) for c in rows[index] if c is not None}
+            issues.append(Issue("error", where, f"'{file_name}' has more than one column that could be the {role} "
+                                                f"({' or '.join(titles[h] for h in found)}). Type the one to use in the "
+                                                f"setting details_col_{role} in '{SETTINGS_FILE_NAME}'. Birthday "
+                                                "messages are off until then."))
+            return None
+    col = {role: found[0] if found else "" for role, found in cands.items()}
+    records = [{h: v for h, v in zip(headers, row) if h} for row in rows[index + 1:]]
+    entries, summary = _birth_entries(
+        records, col, lambda raw: normalize_phone(raw, country_code) if cell_text(raw) else None, today)
+    issues.append(Issue("info", where, f"'{file_name}': {summary}"))
+    return entries
+
+
+def _birth_entries(records: list[Mapping[str, Any]], col: Mapping[str, str], phone_of: Any,
+                   today: date) -> tuple[dict[str, list[tuple[str, date, str]]], str]:
+    """(phone -> [(name, birth date, sex)], plain-English counts) from rows with a name, a phone and an IC number
+    (MyKad YYMMDD-PB-NNNN) or date-of-birth column. `col` maps name/phone/ic/dob to a heading ('' = no column)."""
+    order = _dob_order([rec.get(col["dob"]) for rec in records])
+    found: dict[str, list[tuple[str, date, str]]] = {}
+    read = no_date = clash = unclear = no_phone = 0
+    for rec in records:
+        name = cell_text(rec.get(col["name"]))
+        phone = phone_of(rec.get(col["phone"]))
+        if not name or phone is None:
+            no_phone += bool(name)
+            continue
+        try:
+            typed, ambiguous = _typed_dob(rec.get(col["dob"]), order)
+        except ValueError:
+            typed, ambiguous = None, False
+        unclear += ambiguous
+        if typed and typed > today:
+            typed = None                                  # a birth date in the future is a typo: the IC decides
+        from_ic = dob_from_ic(rec.get(col["ic"]), today)
+        if typed and from_ic and (typed.month, typed.day) != (from_ic.month, from_ic.day):
+            clash += 1                                    # which one is right is unknown: no wish rather than a wrong one
+            continue
+        born = typed or from_ic
+        if born is None or born > today:
+            no_date += 1
+            continue
+        found.setdefault(phone, []).append((name, born, sex_from_ic(rec.get(col["ic"])) if from_ic else ""))
+        read += 1
+    return found, (f"{read:,} birth dates read"
+                        + (f"; {no_date:,} rows without a usable IC number or date of birth" if no_date else "")
+                        + (f"; {no_phone:,} rows without a usable phone number" if no_phone else "")
+                        + (f"; {clash:,} rows where the date of birth and the IC number disagree (no birthday "
+                           "message for them until one is corrected)" if clash else "")
+                        + (f"; {unclear:,} dates of birth such as 03/04/1990 could be day/month or month/day, so the IC "
+                           "number was used or no birthday is sent; type them as Excel dates to fix" if unclear else ""))
+
+
+def _own_birth_entries(found: list, cols: Mapping[str, str], opt: Any, country_code: str, today: date,
+                       several: bool, issues: list[Issue]) -> dict[str, list[tuple[str, date, str]]]:
+    """Birth dates from an optional IC number (or DOB) column in the shop's own customer file, read like the details
+    file's. No such column: nothing, and nothing is said."""
+    births: dict[str, list[tuple[str, date, str]]] = {}
+    for sheet, rows, index, headers in found:
+        label = f"Customer file sheet '{sheet}'" if several else "Customer file"
+        col = {"name": cols["col_name"], "phone": cols["col_phone"]}
+        for role in ("ic", "dob"):
+            cands = _details_heading(headers, norm_key(opt(f"details_col_{role}")), role)
+            if len(cands) > 1:
+                titles = {norm_key(c): cell_text(c) for c in rows[index] if c is not None}
+                issues.append(Issue("error", f"Birthday messages ({label})",
+                                    f"More than one column could be the {'IC number' if role == 'ic' else 'date of birth'} "
+                                    f"({' or '.join(titles[h] for h in cands)}), so it is not used. Type the one to use "
+                                    f"in the setting details_col_{role} in '{SETTINGS_FILE_NAME}'"))
+                cands = []
+            col[role] = cands[0] if cands else ""
+        if not (col["ic"] or col["dob"]):
+            continue
+        records = [{h: v for h, v in zip(headers, row) if h} for row in rows[index + 1:]]
+        entries, summary = _birth_entries(records, col, lambda raw: read_phone(raw, country_code)[0], today)
+        issues.append(Issue("info", f"Birthday messages ({label})", summary))
+        for phone, got in entries.items():
+            births.setdefault(phone, []).extend(got)
+    return births
+
+
+def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tuple[str, date, str]]], doc_col: str,
+                      gender_col: str, issues: list[Issue], stopped: set[str] = frozenset()) -> list[Customer]:
+    """Give each person in the shop's file their birth date, so the Yearly birthday rules can use it.
+
+    Match: same phone and the same name (ignoring spaces, case and punctuation). Not 'similar' as for typos: a mother
+    and daughter on one phone can be one letter apart (TAN MEI LING / TAN MEI LIN). Several birth dates = no wish, listed.
+    Once a year: people with the same birth date and the same phone or the same name are one person. The date goes on
+    their most recent row only and their wish is counted under phone + birth date, so a name spelled two ways, or
+    repeated order rows, get one wish.
+    Gender: when every matched entry's IC gives the same sex, a blank GENDER on an adult's rows is read from it (Mr./Ms.)."""
+    people: dict[str, list[int]] = {}
+    for i, c in enumerate(customers):
+        people.setdefault(c.person, []).append(i)
+    born: dict[str, date] = {}
+    not_found = gendered = 0
+    for person, rows in people.items():
+        names = {customers[i].name for i in rows}
+        phone = customers[rows[0]].phone
+        mine = {_bare(n) for n in names} - {""}
+        matched = [e for e in details.get(phone, ()) if _bare(e[0]) in mine]
+        dates = {d for _, d, _ in matched}
+        sexes = {s for *_, s in matched}
+        title = title_for(sexes.pop()) if len(sexes) == 1 else ""      # '' (blank sex) gives no title
+        titled = False
+        for i in rows:
+            c = customers[i]
+            if title and c.kind is Kind.ADULT and not c.text.get("title") and not c.text.get(gender_col):
+                customers[i] = replace(c, text={**c.text, "title": title})
+                titled = True
+        gendered += titled
+        if len(dates) == 1:
+            born[person] = dates.pop()
+        elif dates:
+            issues.append(Issue("warning", f"Birthday messages ({customers[rows[0]].name})",
+                                f"{len(dates)} different birth dates (IC number or date of birth) for this name and number "
+                                f"({mask_phone(phone)}), so no birthday message is sent. Correct the wrong one in the "
+                                "customer file or the details file"))
+        else:
+            not_found += 1
+    parent = {p: p for p in born}
+
+    def root(p: str) -> str:
+        while parent[p] != p:
+            p = parent[p]
+        return p
+    first: dict[tuple[str, str, date], str] = {}
+    for p in sorted(born):
+        c = customers[people[p][0]]
+        for key in (("phone", c.phone, born[p]), ("name", spelled(c.name), born[p])):
+            if key in first:
+                parent[root(p)] = root(first[key])
+            else:
+                first[key] = p
+    groups: dict[str, list[str]] = {}
+    for p in sorted(born):
+        groups.setdefault(root(p), []).append(p)
+    out = list(customers)
+    for members in groups.values():
+        rows = [i for p in members for i in people[p]]
+        phones = sorted({customers[i].phone for i in rows})
+        if not all(customers[i].active for i in rows) or stopped & set(phones):
+            continue                                      # stopped on any of their rows or numbers: no birthday wish
+        dob = born[members[0]]
+        carrier = max(rows, key=lambda i: (customers[i].dates.get(doc_col) or date.min, i))
+        first_seen = min(rows, key=lambda i: (customers[i].dates.get(doc_col) or date.max, i))
+        c = customers[carrier]
+        # keyed on the number of their EARLIEST collection: a new row (a later DOC) never changes it, so never repeats it
+        out[carrier] = replace(c, dates={**c.dates, BIRTHDAY: dob},
+                               yearly_person=person_key(customers[first_seen].phone, f"born {dob.isoformat()}"))
+        if len(phones) > 1:
+            issues.append(Issue("info", f"Birthday messages ({c.name})",
+                                f"The same person (same name and birth date) is on {len(phones)} numbers; the "
+                                f"birthday message goes once, to {mask_phone(c.phone)} (the latest collection)"))
+    issues.append(Issue("info", "Birthday messages", f"{len(born):,} customers matched to a birth date"
+                        + (f"; {not_found:,} have no IC number or date of birth (same number and the same name) in the "
+                           "customer file or the details file, so they get no birthday message" if not_found else "")))
+    if gendered:
+        issues.append(Issue("info", "Birthday messages", f"{gendered:,} adults with a blank GENDER are greeted "
+                                                              "Mr./Ms. from their IC number"))
+    return out
 
 
 def _year_hint(typed: date, doc_by_row: Mapping[int, date], number: int, reach: int = 5) -> str:

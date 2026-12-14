@@ -203,7 +203,8 @@ class Worker(threading.Thread):
             claimed = self.store.count_claims(day)  # type: ignore[union-attr]
         else:
             error = book.fatal[0] if book.fatal else "The data file could not be read."
-        names = {self.store.ledger_id(c.key): c.name for c in book.customers}  # type: ignore[union-attr]
+        names = {self.store.ledger_id(k): c.name for c in book.customers  # type: ignore[union-attr]
+                 for k in (c.key, c.yearly_person) if k}
         rules = {r.id: r.name for r in book.rules}
         rules.update({s.rule.id: s.name for s in book.scheduled})
         recent = [dict(row, name=names.get(row["customer_id"], row["customer_id"]),

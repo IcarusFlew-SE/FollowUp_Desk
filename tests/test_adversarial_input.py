@@ -66,14 +66,14 @@ def sent(tmp_path, make_runner, book):
 @pytest.mark.parametrize("raw", [
     "'0123456789", "012​-3456789", "(wife) 012-3456789", "60 12 345 6789", "+60 12-345 6789",
     60123456789.0, "012.345.6789", "012-3456789 (wife)/ (self)", "​0123456789",
+    "０１２－３４５６７８９",   # full-width digits: one-to-one with 0-9 (NFKC), not a guess
 ])
 def test_messy_but_clear_phone_typing_reads_to_one_number(raw):
-    """Apostrophe, zero-width space, notes, dots, float from Excel: all read as the same Malaysian number."""
+    """Apostrophe, zero-width space, notes, dots, float from Excel, full-width digits: all read as the same Malaysian number."""
     assert read_phone(raw, "60")[0] == "60123456789"
 
 
 @pytest.mark.parametrize("raw", [
-    "０１２－３４５６７８９",   # full-width digits
     "٠١٢٣٤٥٦٧٨٩",          # Arabic-Indic digits
     "012-3456789 013-1111111", "012-3456789 & 013-1111111", "0123456789\n0131111111",   # two numbers, no / separator
     "abc", "012-ABC", "+", "00", "0", " ", "1234567890123456", True, "#REF!", "#N/A",
