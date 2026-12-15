@@ -36,6 +36,8 @@ if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
 )
 
 echo  [3 of 5] Preparing the app's private Python folder (venv)...
+rem A venv copied from another PC (for example on a USB drive) points at that PC's Python: rebuild it.
+if exist "venv\Scripts\python.exe" venv\Scripts\python.exe -c "" >nul 2>&1 || rmdir /s /q venv
 if not exist "venv\Scripts\python.exe" (
     if exist venv rmdir /s /q venv
     %PY% -m venv venv

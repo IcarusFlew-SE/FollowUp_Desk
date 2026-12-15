@@ -7,6 +7,23 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-15: Housekeeping; USB-drive install fix
+
+### Changed
+- `install.bat`: a `venv` folder copied from another PC (for example on a USB drive) is now detected (its Python does not start) and rebuilt, instead of being kept and breaking step 4.
+- Developer handoff notes refreshed (K1 released by the owner; birthday work committed).
+
+### Verified
+- Code scan: no unreferenced functions or unused imports in `followup_desk/`.
+- Real file, read-only, counts only, for 2026-12-05 / 2026-12-20 / 2027-06-01 / 2027-12-01: loads, 8 active rules (F1, F3, K1-K6), no fatal errors, 7 errors / 13 warnings in Data check as before.
+- The new `install.bat` line tested against a broken, a missing and a healthy `venv`.
+- Full suite: 493 passed (15 Dec).
+
+### Gaps
+- `start_date` in the client's settings file is still blank (= the day the app first runs). Set it on go-live day.
+
+---
+
 ## [Unreleased] - 2026-12-13 (d): Birthdays from an IC NO column in the customer file
 
 ### Changed
