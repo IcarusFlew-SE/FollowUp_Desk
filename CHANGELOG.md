@@ -7,6 +7,25 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-18: Customer details (POS) file, two ways to link it
+
+### Changed
+- The customer details file can be linked two ways: (1) the setting `details_file` now takes a file name in the shop's folder **or a full path** (quotes from Windows 'Copy as path' are removed); (2) **More > Link / Unlink the customer details (POS) file** in the app, kept on this PC (`app.json`, `AppConfig.details_file`), and asked for when the app creates a new settings file. The setting wins when both are set; Data check names the file used and where it came from. `load_book(..., details_file=)`, `Worker.details_file`, `--check --details FILE`.
+- The shop's POS export layout is read with default settings: name `ENAME`, phones `HANDPHONE, CONTACT` (a comma list; every number is used, so two phone columns no longer switch birthdays off), IC `NIDENTITY`, `DOB`, optional `GENDER` (Mr./Ms. when there is no usable IC; the IC wins) and `ACTIVE` (rows marked N/No/0/False/Inactive are skipped and counted). New settings files carry these headings (`details_col_gender`, `details_col_active` added). Other POS columns are never used.
+- A non-.xlsx details file (.csv, .xls) gets a plain "Save As Excel Workbook" message instead of "damaged".
+- Birthdays are one general rule for adults and children (owner's decision 18 Dec): B1, audience All, sent on the birthday itself only (grace_days 0; a day the app could not send goes to Missed), message `birthday` (one wording). Replaces B1 adults + B2 children (grace 2) in new settings files. Older files with B1/B2 keep working; series BDAY keeps one wish a year either way.
+- Data check counts customers whose number is in the details file under a different name (the exact-name gap, counts only), so the match rate can be judged on the shop PC without sharing the export.
+
+### Verified
+- `tests/test_birthdays.py`: 44 pass (POS layout with blank columns, both phone columns, inactive row, gender fallback, linked file, full path with quotes, setting beats link, .csv message, other-name count). 7 mutants of the new logic all killed.
+- Real-file replay (5 Dec, 18 Dec, 1 Mar 2027, 14 Oct 2027): DUE/MISSED/PROBLEM hashes and issue counts identical before and after (the client's `details_file` is blank).
+
+### Gaps
+- No real POS export was seen (client privacy). Unknown: its true format (.xlsx?), how `ACTIVE`, `GENDER` and `DOB` are written, and the exact-name match rate. Check Data check on the shop PC after linking.
+- `cname` (Chinese name) is not used for matching.
+
+---
+
 ## [Unreleased] - 2026-12-15: Housekeeping; USB-drive install fix
 
 ### Changed

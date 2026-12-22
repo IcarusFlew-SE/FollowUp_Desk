@@ -22,6 +22,7 @@ def data_dir() -> Path:
 class AppConfig:
     workbook: str = ""      # path of the client's Excel file
     enabled: bool = False   # remembered ON/OFF state, restored after a restart or power cut
+    details_file: str = ""  # customer-details (POS) file picked in the app; the setting details_file wins over it
 
     @staticmethod
     def _path() -> Path:
@@ -31,7 +32,8 @@ class AppConfig:
     def load(cls) -> "AppConfig":
         try:
             raw = json.loads(cls._path().read_text(encoding="utf-8"))
-            return cls(workbook=str(raw.get("workbook", "")), enabled=bool(raw.get("enabled", False)))
+            return cls(workbook=str(raw.get("workbook", "")), enabled=bool(raw.get("enabled", False)),
+                       details_file=str(raw.get("details_file", "")))
         except (OSError, ValueError):
             return cls()
 

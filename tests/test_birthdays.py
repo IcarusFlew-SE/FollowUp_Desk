@@ -62,7 +62,7 @@ def test_one_wish_a_year_however_many_rows_and_spellings(tmp_path, make_runner):
     runner, _ = make_runner(sender)
     runner.cycle(load_book(path, TODAY), NOW)
     runner.cycle(load_book(path, TODAY), NOW)
-    next_day = TODAY + timedelta(days=1)                                         # still inside grace_days
+    next_day = TODAY + timedelta(days=1)                                         # the day after: not again
     runner.cycle(load_book(path, next_day), NOW + timedelta(days=1))
     assert sorted(p for p, _ in wishes(sender)) == ["60123456789", "60125550001"]
     assert any(t.startswith("Happy birthday, Ms. ALICE!") for _, t in wishes(sender))
@@ -109,7 +109,7 @@ def test_a_child_is_wished_on_the_parents_number_and_a_different_name_is_not_mat
     runner, _ = make_runner(sender)
     runner.cycle(load_book(path, TODAY), NOW)
     assert [t for _, t in wishes(sender)] == [
-        "Hello, wishing BEN LIM a very happy birthday from all of us at Test Optical! "
+        "Happy birthday, BEN LIM! Warm wishes from all of us at Test Optical. "
         "(Reply STOP if you would rather not receive these messages.)"]
 
 
@@ -192,16 +192,14 @@ def test_common_headings_are_found_with_default_settings(tmp_path, make_runner):
     assert len(wishes(sender)) == 1
 
 
-def test_two_phone_columns_stop_birthdays_and_name_the_setting(tmp_path, make_runner):
+def test_two_phone_columns_are_both_used(tmp_path, make_runner):
     path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
-    make_details(tmp_path, [["ALICE TAN", "0123456789", "0199999999", IC_TODAY]],
+    make_details(tmp_path, [["ALICE TAN", "0199999999", "0123456789", IC_TODAY]],      # the shop has her 2nd number
                  head=("NAME", "PHONE", "MOBILE", "IC NO"))
     sender = FakeSender()
     runner, _ = make_runner(sender)
-    book = load_book(path, TODAY)
-    runner.cycle(book, NOW)
-    assert wishes(sender) == []
-    assert any(i.level == "error" and "PHONE or MOBILE" in i.text and "details_col_phone" in i.text for i in book.issues)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]
 
 
 def test_the_configured_heading_wins_over_a_synonym(tmp_path, make_runner):
@@ -408,3 +406,119 @@ def test_a_birthday_heading_in_the_customer_file_goes_through_the_once_a_year_ch
     runner, _ = make_runner(sender)
     runner.cycle(load_book(path, TODAY), NOW)
     assert [p for p, _ in wishes(sender)] == ["60123456789"]                                # once, latest number
+
+
+# ----------------------------------------------------------------------------- the shop's POS export, two ways to link it
+
+POS_HEAD = ("active", "code", "ename", "cname", "pricetype", "salestype", "nidentity", "oldentity", "dob", "age",
+            "gender", "race", "m_status", "religion", "company", "dept", "language 1", "language 2", "contact",
+            "joindate", None, None, "handphone", None, "terms")
+
+
+def pos_row(active, name, ic, dob, gender, contact, handphone):
+    return [active, "C001", name, None, "R", "W", ic, None, dob, None, gender, "X", "X", "X", None, None, "EN", None,
+            contact, datetime(2020, 1, 1), None, None, handphone, None, "COD"]
+
+
+def pos_setup(tmp_path, log_rows, pos_rows, **settings):
+    path = make_log(tmp_path, log_rows)
+    make_companion(path, **settings)
+    make_details(tmp_path, pos_rows, head=POS_HEAD)
+    return path
+
+
+def test_the_pos_export_is_read_with_the_default_settings(tmp_path, make_runner):
+    path = pos_setup(tmp_path,
+                     [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                      [COLLECTED, "ALI BIN ABU", "012-5550001", "", 102, "SV"],      # blank GENDER
+                      [COLLECTED, "BOB LEE", "012-5550004", "M", 103, "SV"]],
+                     [pos_row("Y", "ALICE TAN", IC_TODAY, None, "F", "03-1234567", "012-3456789"),
+                      pos_row("Y", "ALI BIN ABU", None, datetime(1985, 10, 14), "MALE", "012-5550001", None),
+                      pos_row("N", "BOB LEE", "801014-14-5677", None, "M", None, "012-5550004")],   # inactive
+                     details_file=DETAILS)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    got = {p: t for p, t in wishes(sender)}
+    assert sorted(got) == ["60123456789", "60125550001"]
+    assert got["60125550001"].startswith("Happy birthday, Mr. ALI!")     # from the gender column (no IC)
+    assert any("1 rows marked inactive were not used" in i.text for i in book.issues)
+
+
+def test_the_file_linked_in_the_app_is_used_when_the_setting_is_blank(tmp_path, make_runner):
+    elsewhere = tmp_path / "pos"
+    elsewhere.mkdir()
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]])
+    make_companion(path)
+    make_details(elsewhere, [pos_row("Y", "ALICE TAN", IC_TODAY, None, "F", None, "012-3456789")], head=POS_HEAD)
+    linked = str(elsewhere / DETAILS)
+    assert not any("Customer details file" in i.text for i in load_book(path, TODAY).issues)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY, details_file=linked)
+    runner.cycle(book, NOW)
+    assert len(wishes(sender)) == 1
+    assert any("from the file linked in the app" in i.text for i in book.issues)
+
+
+def test_a_full_path_in_the_setting_wins_over_the_linked_file(tmp_path, make_runner):
+    elsewhere = tmp_path / "pos"
+    elsewhere.mkdir()
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]])
+    make_companion(path, details_file=f'"{elsewhere / DETAILS}"')      # pasted with Windows 'Copy as path' quotes
+    make_details(elsewhere, [pos_row("Y", "ALICE TAN", IC_TODAY, None, "F", None, "012-3456789")], head=POS_HEAD)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY, details_file=str(tmp_path / "missing.xlsx"))
+    runner.cycle(book, NOW)
+    assert len(wishes(sender)) == 1
+    assert any("from the setting details_file" in i.text and "linked in the app is not used" in i.text
+               for i in book.issues)
+
+
+def test_a_csv_export_says_to_save_it_as_xlsx(tmp_path, make_runner):
+    path = make_log(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]])
+    make_companion(path)
+    (tmp_path / "pos.csv").write_text("ename,handphone,dob\n", encoding="utf-8")
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY, details_file=str(tmp_path / "pos.csv"))
+    runner.cycle(book, NOW)
+    assert book.ok and len(sender.sent) == 1 and wishes(sender) == []        # the follow-up still goes
+    assert any(i.level == "error" and "Excel Workbook (*.xlsx)" in i.text for i in book.issues)
+
+
+def test_a_number_found_under_another_name_is_counted_not_matched(tmp_path, make_runner):
+    path = pos_setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]],
+                     [pos_row("Y", "ALICE TAN MEI", IC_TODAY, None, "F", None, "012-3456789")], details_file=DETAILS)
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []
+    assert any("1 of them have their number in the details file but under a different name" in i.text
+               for i in book.issues)
+
+
+def test_birthdays_are_one_rule_for_everyone_sent_on_the_day_only(tmp_path, make_runner):
+    path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
+                            [COLLECTED, "BEN LIM", "016-5550202", "M", 103, "KID"]],
+                 [["ALICE TAN", "012-3456789", "901015-14-5678", None],          # birthday tomorrow
+                  ["BEN LIM", "016-5550202", "161013-14-5678", None]])           # birthday yesterday
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY)
+    assert [(r.id, r.audience.value) for r in book.rules if r.date_column == "birthday"] == [("b1", "all")]
+    runner.cycle(book, NOW)
+    assert wishes(sender) == []                                                    # neither is today
+    tomorrow, _ = make_runner(sender, net=NOW + timedelta(days=1), db="next.db")
+    tomorrow.cycle(load_book(path, TODAY + timedelta(days=1)), NOW + timedelta(days=1))
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]                       # on the day itself
+
+
+def test_new_settings_files_name_the_pos_headings(tmp_path):
+    from followup_desk.template import LOG_SETTINGS
+    values = {row[0]: row[1] for row in LOG_SETTINGS}
+    assert (values["details_col_name"], values["details_col_phone"], values["details_col_ic"]) == \
+        ("ENAME", "HANDPHONE, CONTACT", "NIDENTITY")

@@ -85,7 +85,9 @@ compare SHA-256 of the DUE / MISSED / PROBLEM lines. Counts and hashes only; not
 
 Rules: adults F1 (DOC+14) and F3 (DOC+270) share series `FU1` / `FU2`; children K1-K6 (DOC+180 to +1080) have **no** series,
 so each check-up is its own message. F2 / F4 are retired but stay in the file switched off, so their history still counts.
-Birthdays B1 / B2 (Yearly on `birthday`, series `BDAY`) need `details_file`; the wish is keyed on `Customer.yearly_person`
+Birthdays: one rule B1 (audience All, Yearly on `birthday`, grace 0 = on the day only, message `birthday`, series `BDAY`; files from 13-18 Dec 2026 have B1 adults + B2 children) need an IC/DOB column or a details (POS) file: setting
+`details_file` (name or full path) or the file linked in the app (`AppConfig.details_file`, `load_book(details_file=)`,
+`--check FILE --details POS.xlsx`); the setting wins. The wish is keyed on `Customer.yearly_person`
 (phone of the earliest collection + birth date) via `Due.who`.
 
 **Settings files made before 14 Nov 2026** lack `due_column` and K1-K6. Easiest: rename the old file, pick the customer file again

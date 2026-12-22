@@ -75,7 +75,7 @@ def test_the_shops_file_is_recognised_and_loaded_as_it_is(log_xlsx):
     assert is_shop_log(log_xlsx)
     book = load_book(log_xlsx, TODAY)
     assert book.ok and book.settings_file == str(settings_file_for(log_xlsx))
-    assert len(book.rules) == 10 and len(book.messages) == 7
+    assert len(book.rules) == 9 and len(book.messages) == 6
     names = [c.name for c in book.customers]
     assert "NO PHONE" not in names                       # skipped with an error, never guessed
     assert len(names) == 12                              # the 40 formula-only rows are not customers
@@ -499,12 +499,12 @@ def test_a_switched_off_rule_keeps_its_series_so_its_history_still_counts(tmp_pa
 def test_empty_and_bracketed_messages_are_held_back_quietly(tmp_path):
     path = make_log(tmp_path, [[COLLECTED, "AMY", "012-3456789", "F", 1, "SV"]])
     companion = make_companion(path)
-    edit_workbook(companion, lambda wb: (wb["Messages"].append(["birthday", "", ""]),
+    edit_workbook(companion, lambda wb: (wb["Messages"].append(["spare", "", ""]),
                                           wb["Messages"].append(["promotion", "Hi {name}, [him/her] is welcome", ""])))
     book = load_book(path, TODAY)
     levels = {(i.level, i.where.split(" (")[-1].rstrip(")")): i.text for i in book.issues if "Messages" in i.where}
-    assert ("info", "birthday") in levels and ("warning", "promotion") in levels
-    assert "birthday" not in book.messages and "promotion" not in book.messages
+    assert ("info", "spare") in levels and ("warning", "promotion") in levels
+    assert "spare" not in book.messages and "promotion" not in book.messages
 
 
 def test_coming_up_lists_what_becomes_due_and_leaves_out_what_was_already_sent(tmp_path, make_runner):
