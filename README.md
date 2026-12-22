@@ -13,6 +13,7 @@ The shop's file (`FOLLOW UP.xlsx`: DOC, NAME, CONTACT NO, ...) is read as it is 
 | `MAINTAINER.md` | Developer | Code map, support commands, known risks, replay recipe |
 | `DESIGN.md` | Developer, owner | Why it works this way: sending route and its risk, rules the code never breaks, failure handling, privacy |
 | `EVALUATION.md` | Everyone | Readiness verdict and test evidence |
+| `CHECKLIST.md` | Developer, owner | Everything open in one checklist: blockers, must implement, must discuss, nice to have |
 | `IMPLEMENTATION_PLAN.md` | Developer, owner | Pilot steps, open items, enhancements backlog, open questions |
 | `SYSTEM_REVIEW.md` | Developer, owner | Evaluation from architecture to UI and daily workflow, with questions for review |
 

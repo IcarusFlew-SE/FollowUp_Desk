@@ -248,8 +248,7 @@ LOG_MESSAGES = [
     ["followup_2_adult", "Hi {name}, it has been about 9 months since you collected your eyewear from {shop_name}. "
                          "It is a good time for an eye check-up to make sure your prescription is still right. "
                          "Reply here to book a time." + STOP_LINE],
-    ["birthday_adult", "Happy birthday, {name}! Warm wishes from all of us at {shop_name}." + STOP_LINE],
-    ["birthday_child", "Hello, wishing {name} a very happy birthday from all of us at {shop_name}!" + STOP_LINE],
+    ["birthday", "Happy birthday, {name}! Warm wishes from all of us at {shop_name}." + STOP_LINE],
     ["announcement", "Hi {name}, a quick notice from {shop_name}: this is an example, edit this sentence before you switch the row on."
                      + STOP_LINE],
 ]
@@ -269,10 +268,10 @@ LOG_RULES += [[f"K{n}", f"Kids' check-up {n} of 6, {180 * n} days after collecti
               for n in range(1, 7)]
 # Birthdays: the date comes from an IC NO (or DOB) column in the customer file and/or the customer-details file
 # (setting details_file); nothing is sent while there is neither.
-# Series BDAY: one wish a year even if ITEM TYPE changes between adult and kid.
+# One rule for everyone (a child's goes to the parent's number), on the birthday itself (grace 0: a day the app could
+# not send goes to the Missed tab). Series BDAY: one wish a year even if ITEM TYPE changes between adult and kid.
 LOG_RULES += [
-    ["B1", "Birthday wishes (adults)", "Yes", "Adult", "Yearly", "birthday", 0, 2, "birthday_adult", "BDAY", ""],
-    ["B2", "Birthday wishes (children, to the parent's number)", "Yes", "Child", "Yearly", "birthday", 0, 2, "birthday_child", "BDAY", ""],
+    ["B1", "Birthday wishes, on the day (everyone)", "Yes", "All", "Yearly", "birthday", 0, 0, "birthday", "BDAY", ""],
 ]
 
 LOG_SETTINGS = [
@@ -302,11 +301,13 @@ LOG_SETTINGS = [
     ["child_item_types", "KID", "Item types that mean the customer is a child (separate several with commas)"],
     ["col_customer_type", "CUSTOMER TYPE", "Optional column. Type ADULT or KID there to override ITEM TYPE for that row. Leave the column out if not needed"],
     ["future_days_allowed", 60, "A DOC further in the future than this is treated as a typo and not used"],
-    ["details_file", "", "Optional. The file with customers' IC numbers or dates of birth (e.g. an export from your sales system), in the same folder as your customer file, e.g. Customer Details.xlsx. Blank = no birthday messages"],
-    ["details_col_name", "NAME", "Heading of the name column in the details file. Common headings (e.g. CUSTOMER NAME) are found automatically; type this only if two columns could match or the heading is unusual"],
-    ["details_col_phone", "CONTACT NO", "Heading of the phone column in the details file. Common headings (e.g. MOBILE, H/P NO) are found automatically; type this only if two columns could match or the heading is unusual"],
-    ["details_col_ic", "IC NO", "Heading of the IC number column in the details file, or in your customer file if you add one there (the birth date and sex are read from the MyKad number). Common headings (e.g. NRIC) are found automatically; type this only if two columns could match or the heading is unusual"],
-    ["details_col_dob", "DOB", "Heading of the date of birth column in the details file or your customer file (used before the IC number when both are there). Common headings (e.g. DATE OF BIRTH) are found automatically; type this only if two columns could match or the heading is unusual"],
+    ["details_file", "", "Optional. Your customer list exported from your sales (POS) system, for birthday messages. Two ways to link it: type its name here (if it is in the same folder as your customer file, e.g. Customer Details.xlsx) or its full path (e.g. D:\\POS\\customers.xlsx); or leave this blank and pick the file in the app (More > Link the customer details (POS) file). When both are there, this setting wins. It must be an Excel file (.xls or .xlsx), exported to the same folder and name each time"],
+    ["details_col_name", "ENAME", "Heading of the name column in the details file. Common headings (e.g. NAME, CUSTOMER NAME) are also found when this one is missing"],
+    ["details_col_phone", "HANDPHONE, CONTACT", "Heading(s) of the phone column(s) in the details file, separated by commas. A customer is found under every number listed. Common headings (e.g. MOBILE, H/P NO) are also found when these are missing"],
+    ["details_col_ic", "NIDENTITY", "Heading of the IC number column in the details file, or in your customer file if you add one there (the birth date and sex are read from the MyKad number). Common headings (e.g. IC NO, NRIC) are also found when this one is missing"],
+    ["details_col_dob", "DOB", "Heading of the date of birth column in the details file or your customer file (used before the IC number when both are there). Common headings (e.g. DATE OF BIRTH) are also found when this one is missing"],
+    ["details_col_gender", "GENDER", "Optional. Heading of the gender column in the details file. Used for Mr./Ms. only when there is no IC number"],
+    ["details_col_active", "ACTIVE", "Optional. Heading of the active column in the details file. Rows marked N, No, 0, False or Inactive are not used"],
     ["customer_sheet", "", "Optional. Blank = read every sheet with the DOC, NAME and CONTACT NO headings. Or type one sheet's name"],
 ]
 
@@ -327,7 +328,7 @@ LOG_HELP = [
     "  - A new sheet in the same file (e.g. for a new year) with the same headings is read too. To read one sheet only, type its name in customer_sheet (Settings).",
     "  - Data check lists the same name with different numbers: correct a mistyped number; a changed number is fine.",
     "",
-    "Birthdays (optional): add an IC NO column to your customer file, or type the name of your customer details file (with IC numbers or dates of birth) in details_file (Settings).",
+    "Birthdays (optional): add an IC NO column to your customer file, or link your customer list from your sales (POS) system: in the app (More > Link the customer details (POS) file) or by typing its name or full path in details_file (Settings).",
     "  - The app only READS it. Each customer is matched by CONTACT NO and the same NAME (spaces and punctuation do not matter); the IC number is used only for the birth date.",
     "  - Each person gets one birthday message a year, even if they are on many rows or their name is spelled two ways.",
     "  - If the date of birth and the IC number disagree, or one number has two birth dates for the same name, no message is sent and Data check lists it.",

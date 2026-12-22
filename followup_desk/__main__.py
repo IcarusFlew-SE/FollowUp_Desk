@@ -31,9 +31,9 @@ log = logging.getLogger("followup")
 LOCK_PORT = 47653   # held for as long as the app runs; stops two copies sending at once
 
 
-def check(path: Path, on: str | None) -> int:
+def check(path: Path, on: str | None, details: str = "") -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # emoji in messages crashed a redirected (cp1252) output
-    book = load_book(path, date.fromisoformat(on) if on else None)
+    book = load_book(path, date.fromisoformat(on) if on else None, details_file=details)
     for reason in book.fatal:
         print("FATAL:", reason)
     if not book.ok or book.settings is None:
@@ -96,6 +96,7 @@ def run(demo: bool) -> int:
     events: queue.Queue = queue.Queue()
     worker = Worker(folder / "state.db", cfg.workbook, sender_factory, net_time, events,
                     first_day_approval=not demo)          # the demo sends nothing, so it needs no approval
+    worker.details_file = cfg.details_file
     controller = Controller(cfg, worker, events)
 
     from .gui import run_gui
@@ -108,9 +109,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", action="store_true", help="start with sample data; nothing is really sent")
     parser.add_argument("--check", metavar="FILE", help="validate a data file and print what would be sent")
     parser.add_argument("--date", metavar="YYYY-MM-DD", help="with --check: evaluate as if today were this date")
+    parser.add_argument("--details", metavar="FILE", default="",
+                        help="with --check: a customer-details (POS) file, as if linked in the app")
     args = parser.parse_args(argv)
     if args.check:
-        return check(Path(args.check), args.date)
+        return check(Path(args.check), args.date, args.details)
     try:
         return run(args.demo)
     except Exception:

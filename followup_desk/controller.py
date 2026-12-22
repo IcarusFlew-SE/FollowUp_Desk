@@ -56,6 +56,7 @@ class Worker(threading.Thread):
         super().__init__(daemon=True, name="followup-worker")
         self.first_day_approval = first_day_approval
         self.db_path, self.workbook_path = db_path, workbook_path
+        self.details_file = ""                 # the customer-details file linked in the app ('' = none)
         self.sender_factory, self.net_time, self.events, self.now_fn = sender_factory, net_time, events, now_fn
         self._commands: queue.Queue = queue.Queue()
         self.store: Store | None = None
@@ -121,12 +122,15 @@ class Worker(threading.Thread):
         except Exception:
             log.warning("Today's copy of the send history could not be saved; sending carries on.", exc_info=True)
 
+    def _load(self):
+        return load_book(self.workbook_path, details_file=self.details_file)
+
     def _do_refresh(self) -> None:
-        self._publish("refresh", load_book(self.workbook_path))
+        self._publish("refresh", self._load())
 
     def _do_cycle(self, include_missed: bool, stop: threading.Event) -> None:
         self._backup()
-        book = load_book(self.workbook_path)
+        book = self._load()
         report = self.runner.cycle(book, self.now_fn(), include_missed, stop)  # type: ignore[union-attr]
         if book.ok and self.runner.send_summary(book, self.now_fn()):  # type: ignore[union-attr]
             self.events.put(("notice", "Today's summary was sent to the shop's own WhatsApp number."))
@@ -167,7 +171,7 @@ class Worker(threading.Thread):
         self._do_refresh()
 
     def _do_approve(self) -> None:
-        book = load_book(self.workbook_path)
+        book = self._load()
         if book.ok and book.settings is not None:
             self.runner.approve(book, self.now_fn())  # type: ignore[union-attr]
             log.info("Today's messages were approved by the shop.")
@@ -176,7 +180,7 @@ class Worker(threading.Thread):
     def _do_test(self, text: str) -> None:
         """Send one message to the shop's own number so the owner sees the real wording and emoji. Not a
         customer message: no ledger row, no daily limit, any time of day."""
-        book = load_book(self.workbook_path)
+        book = self._load()
         phone = shop_phone(book) if book.ok else None
         if phone is None:
             self.events.put(("notice", "To send yourself a test, type the shop's own WhatsApp number in the "
@@ -250,6 +254,13 @@ class Controller:
         self.cfg.workbook = path
         self.cfg.save()
         self.worker.workbook_path = path
+        self.refresh()
+
+    def set_details_file(self, path: str) -> None:
+        """Link (or with '' unlink) the customer-details (POS) file; kept on this PC only."""
+        self.cfg.details_file = path
+        self.cfg.save()
+        self.worker.details_file = path
         self.refresh()
 
     def refresh(self) -> None:

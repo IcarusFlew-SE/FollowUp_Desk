@@ -124,6 +124,8 @@ class App:
         more = ttk.Menubutton(row, text="More")
         menu = tk.Menu(more, tearoff=False)
         menu.add_command(label="Choose a different customer file...", command=self.choose_workbook)
+        menu.add_command(label="Link the customer details (POS) file...", command=self.link_details)
+        menu.add_command(label="Unlink the customer details (POS) file", command=self.unlink_details)
         menu.add_command(label="Save the Activity list to Excel...", command=self.on_export)
         menu.add_command(label="Open log", command=self.on_open_log)
         more["menu"] = menu
@@ -427,8 +429,32 @@ class App:
                                 f"Your messages, timing and settings are in a new file next to it:\n{companion}\n\n"
                                 "Click 'Open Messages & Settings', type your shop name in Settings, "
                                 "check the messages, then save.")
+            if messagebox.askyesno("Birthday messages",
+                                   "Do you also have a customer list exported from your sales (POS) system, with IC "
+                                   "numbers or dates of birth?\n\nYes: pick it now, for birthday messages.   "
+                                   "No: skip (you can link it later under More)."):
+                self.link_details()
         self.c.set_workbook(path)
         return True
+
+    def link_details(self) -> None:
+        """Option 2 of 2 for the POS file (option 1: type its name or full path in the setting details_file)."""
+        path = filedialog.askopenfilename(title="Pick the customer details (POS) file",
+                                          filetypes=[("Excel", "*.xls *.xlsx *.xlsm"), ("All files", "*.*")])
+        if not path:
+            return
+        self.c.set_details_file(path)
+        messagebox.showinfo("Customer details file",
+                            f"Linked:\n{path}\n\nIt is only read, never changed. The Data check tab shows how many "
+                            "birth dates were read and how many customers were matched.\n\nIf the setting "
+                            "details_file in Messages & Settings is filled in, that file is used instead.")
+
+    def unlink_details(self) -> None:
+        if not self.c.cfg.details_file:
+            messagebox.showinfo("Customer details file", "No customer details file is linked in the app.")
+        elif messagebox.askyesno("Customer details file",
+                                 f"Stop using this file for birthday messages?\n\n{self.c.cfg.details_file}"):
+            self.c.set_details_file("")
 
     def on_close(self) -> None:
         if self.c.enabled and not messagebox.askyesno(
