@@ -205,7 +205,7 @@ def test_a_number_without_0_or_plus_is_read_only_when_its_country_is_clear(tmp_p
     assert not any(p.endswith("97770011") for p, _ in sender.sent)
 
 
-def test_a_malaysian_mobile_with_the_wrong_digit_count_is_flagged(tmp_path):
+def test_a_malaysian_mobile_with_the_wrong_digit_count_is_held(tmp_path):
     path = make_log(tmp_path, [[COLLECTED, "SHORT 011", "011-2345678", "F", 1, "SV"],      # 011 needs 8 digits
                                [COLLECTED, "LONG 012", "012-34567890", "F", 2, "SV"],      # 012 needs 7
                                [COLLECTED, "GOOD 011", "011-23456789", "F", 3, "SV"],
@@ -216,7 +216,7 @@ def test_a_malaysian_mobile_with_the_wrong_digit_count_is_flagged(tmp_path):
     book = load_book(path, TODAY)
     flagged = {i.where for i in book.issues if "digit too many or too few" in i.text}
     assert flagged == {"Customer file row 2 (SHORT 011)", "Customer file row 3 (LONG 012)"}
-    assert len(book.customers) == 6                     # warn only: every row is still read, nothing is changed
+    assert len(book.customers) == 4                     # not sent until corrected
 
 
 def test_correcting_item_type_after_a_follow_up_went_out_does_not_send_it_again(tmp_path, make_runner):
@@ -415,8 +415,8 @@ def test_a_mistyped_future_year_gets_a_suggestion_from_the_rows_around_it(tmp_pa
 def test_data_check_summary_reads_as_one_plain_line():
     from followup_desk.gui import check_summary
     issues = [("a", ("ERROR", "", "")), ("b", ("WARNING", "", "")), ("c", ("WARNING", "", "")), ("d", ("INFO", "", ""))]
-    assert check_summary(1614, issues, 18) == ("1,614 customer rows read (18 children): 1 to fix, "
-                                               "2 to double-check, 1 notes, no action needed.")
+    assert check_summary(1614, issues, 18) == ("1,614 customer rows read (18 children): 1 must be fixed, "
+                                               "2 to check.")
     assert check_summary(3, []) == "3 customer rows read: no problems found."
 
 

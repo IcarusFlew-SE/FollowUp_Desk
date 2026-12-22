@@ -60,25 +60,25 @@ FollowUp Desk sends each customer **one pre-typed WhatsApp message on their foll
 
 The app reads your customer file, **FOLLOW UP.xlsx**, exactly as your staff keep it today.
 
-Each row with a DOC (Date of Collection) is one collection. A row is a child's collection when its ITEM TYPE contains **KID**; every other row is an adult's.
+Each row with a DOC (Date of Collection) is one collection. **18 or over on the day a message is due = adult. Under 18 = child.** The age comes from the customer's birth date (IC NO column or POS file, see Birthdays below). With no birth date, ITEM TYPE decides: a row containing **KID** is a child's, every other row is an adult's. To correct one row, type ADULT or KID in a CUSTOMER TYPE column; that always wins. A child who turns 18 gets no more check-ups; the adult messages take over. Children have no 14-day message: their first is after about 6 months.
 
 | Who | Message | When it is sent |
 |---|---|---|
 | Adult | 1st follow-up | On the date in the **1ST FOLLOW UP** column. Normally DOC + 14 days. |
 | Adult | 2nd follow-up | On the date in the **2ND FOLLOW UP** column. Normally DOC + 270 days, about 9 months. |
 | Child (sent to the parent) | Six check-ups | One every 6 months for 3 years, on the dates in **KID FOLLOW UP 1** to **6** (DOC + 180, 360, 540, 720, 900 and 1,080 days). Rules K1 to K6. |
-| Anyone (a child's goes to the parent) | Birthday wishes (optional) | On the birthday itself (not before, not after; a day the app could not send goes to the Missed tab), once a year, when FOLLOW UP.xlsx has an IC NO column or a customer details (POS) file is linked (in the app or in `details_file`). One rule, B1, for adults and children, message `birthday`. |
+| Anyone (a child's goes to the parent) | Birthday wishes (optional) | Once a year during the birthday month: born in March = sent on some day in March, spread over the month, after the day's follow-ups. Not sent by the end of the month: Missed tab. Works when FOLLOW UP.xlsx has an IC NO column or a customer details (POS) file is linked (in the app or in `details_file`). One rule, B1, for adults and children, message `birthday`. |
 
-**Birthdays.** The birthday is worked out from the customer's **Malaysian IC number** (MyKad, e.g. 901014-14-5678: the first six digits are the birth date, 14 Oct 1990; the last digit is odd for a man, even for a woman). The simplest way: add a column headed **IC NO** (or NRIC, MYKAD, DOB, DATE OF BIRTH) to FOLLOW UP.xlsx and type the IC number on the customer's row; nothing else to set. An old IC, a passport number or a typo gives no birthday. The app can also read a second file, for example the customer list exported from your sales system, with an **IC number** or a **date of birth** for each customer. There are **two ways to link it**: (1) in the app, **More > Link the customer details (POS) file...** and pick it (it can be anywhere on the PC; **More > Unlink** stops using it), or (2) type its file name in `details_file` (Settings) if it is in the same folder as FOLLOW UP.xlsx, or its full path (e.g. `D:\POS\customers.xlsx`) if it is elsewhere. When both are set, the setting wins. When you pick a customer file and the app creates a new settings file, it also asks for this file. The file can be the **.xls** that the sales system exports (e.g. DB01.XLS) or an .xlsx; there is no need to open or re-save it. Always export to the **same folder and the same file name**, and the app picks up the new version by itself. If the file is missing, in use, half exported or on a drive that is not connected, only birthday messages pause (Data check says why); follow-ups carry on. A .csv export: open it in Excel and Save As .xlsx. The app only reads it, never changes it, and keeps nothing from it except the birth date and Mr./Ms. while it runs; other columns (race, religion, company and so on) are never used. A new settings file already names the POS export's headings: `ENAME` (name), `HANDPHONE, CONTACT` (both numbers are used), `NIDENTITY` (IC number), `DOB`, `GENDER` (Mr./Ms. when there is no IC number) and `ACTIVE` (rows marked N, No, 0, False or Inactive are not used). Other common headings (for example NAME, CUSTOMER NAME, MOBILE, NRIC, DATE OF BIRTH) are found automatically. A customer is matched only when the **same phone number and the same name** are in both files (spaces, case and punctuation ignored); Data check counts how many customers were matched and how many have their number in the details file under a different name. If two columns could be the name, IC number or date of birth, birthdays stay off until you type the one to use in the matching `details_col_` setting. A date of birth typed as text, such as 03/04/1990, is read day-first or month-first from the other dates in its column; if the column does not show which way it is written, that date is not used (the IC number is used instead, if there is one). Typing dates as Excel dates avoids this. Dates such as 14-Oct-90 are read too; a two-digit year that would be in the future means 19xx (27 is 1927 while it is 2026).
+**Birthdays.** The birthday is worked out from the customer's **Malaysian IC number** (MyKad, e.g. 901014-14-5678: the first six digits are the birth date, 14 Oct 1990; the last digit is odd for a man, even for a woman). The simplest way: add a column headed **IC NO** (or NRIC, MYKAD, DOB, DATE OF BIRTH) to FOLLOW UP.xlsx and type the IC number on the customer's row; nothing else to set. An old IC, a passport number or a typo gives no birthday. The app can also read a second file, for example the customer list exported from your sales system, with an **IC number** or a **date of birth** for each customer. There are **two ways to link it**: (1) in the app, **More > Link the customer details (POS) file...** and pick it (it can be anywhere on the PC; **More > Unlink** stops using it), or (2) type its file name in `details_file` (Settings) if it is in the same folder as FOLLOW UP.xlsx, or its full path (e.g. `D:\POS\customers.xlsx`) if it is elsewhere. When both are set, the setting wins. When you pick a customer file and the app creates a new settings file, it also asks for this file. The file can be the **.xls** that the sales system exports (e.g. DB01.XLS) or an .xlsx; there is no need to open or re-save it. Always export to the **same folder and the same file name**, and the app picks up the new version by itself. If the file is missing, in use, half exported or on a drive that is not connected, birthday messages **and follow-ups** pause, because the app cannot tell who is under 18 (the window and Data check say why). They go on by themselves when the file is back; what waited longer than its `grace_days` is on the Missed tab. Rows with ADULT or KID in CUSTOMER TYPE, or an IC number in FOLLOW UP.xlsx, do not wait. To go on without the file, unlink it. A .csv export: open it in Excel and Save As .xlsx. The app only reads it, never changes it, and keeps nothing from it except the birth date and Mr./Ms. while it runs; other columns (race, religion, company and so on) are never used. A new settings file already names the POS export's headings: `ENAME` (name), `HANDPHONE, CONTACT` (both numbers are used), `NIDENTITY` (IC number), `DOB`, `GENDER` (Mr./Ms. when there is no IC number) and `ACTIVE` (rows marked N, No, 0, False or Inactive are used for the age only, not for birthdays). Other common headings (for example NAME, CUSTOMER NAME, MOBILE, NRIC, DATE OF BIRTH) are found automatically. A customer is matched only when the **same phone number and the same name** are in both files (spaces, case and punctuation ignored); Data check counts how many customers were matched and how many have their number in the details file under a different name. If two columns could be the name, IC number or date of birth, birthdays and follow-ups stay off until you type the one to use in the matching `details_col_` setting. A date of birth typed as text, such as 03/04/1990, is read day-first or month-first from the other dates in its column; if the column does not show which way it is written, that date is not used (the IC number is used instead, if there is one). Typing dates as Excel dates avoids this. Dates such as 14-Oct-90 are read too; a two-digit year that would be in the future means 19xx (27 is 1927 while it is 2026).
 - Each customer is matched by **CONTACT NO** and the **same NAME** (spaces, capitals and punctuation do not matter: `Tan, Mei-Ling` = `TAN MEI LING`). A name one letter different is NOT matched, because a mother and daughter on one phone can be one letter apart; correct the spelling to get the birthday message. A name alone is never enough.
 - The birth date comes from the date of birth column, or else from the first 6 digits of the IC number (YYMMDD). An old IC or a passport number has no birth date.
 - One wish a year per person, even if they are on many rows, their name is spelled two ways, or they used two numbers (then the number on their latest collection gets it).
-- Nothing is sent, and **Data check** says why, when the date of birth and the IC number disagree, when one number has two different birth dates for the same name, or when the file cannot be read. Follow-ups carry on as normal.
+- Nothing is sent, and **Data check** says why, when the date of birth and the IC number disagree, when one number has two different birth dates for the same name, or when the file cannot be read. In the first two cases ITEM TYPE decides adult or child.
 - A customer stopped on the Opt-out sheet or with STOP in a STATUS cell on any of their rows gets no birthday message.
 
-**Look-alike customers.** Data check lists (1) the same name on several numbers (a mistyped number: correct it; a changed number: nothing to do), (2) the same number and DOC with names that differ only slightly (treated as one person) and (3) the same person in the details file with two numbers or two birth dates. Sort FOLLOW UP.xlsx by NAME, then by CONTACT NO, to see them side by side.
+**Look-alike customers.** Data check lists (1) the same name on several numbers: treated as one customer, and every message goes to the number of the **latest collection** (if they are two different people, make the names different, e.g. add a second name; people with different birth dates are kept apart automatically), (2) the same number and DOC with names that differ only slightly (treated as one person, unless their birth dates differ) and (3) the same person in the details file with two numbers or two birth dates. Sort FOLLOW UP.xlsx by NAME, then by CONTACT NO, to see them side by side.
 
-**Mr. and Ms.** The app reads the **GENDER** column (M or F). Wherever a message says `{name}`, an adult with M is greeted as "Mr." and one with F as "Ms." followed by the **first word** of the name (TAN AH KOW becomes "Mr. TAN"; an initial such as "A. RAHMAN" keeps the full name). A blank gender, a name that already starts with a title (MRS, DR and so on), or a child gives the full name with no title. To turn this off, set `title_names` to **No** in Settings.
+**Mr. and Ms.** The app reads the **GENDER** column (M or F). Wherever a message says `{name}`, an adult with M is greeted as "Mr." and one with F as "Ms." followed by the **first word** of the name (TAN AH KOW becomes "Mr. TAN"; an initial such as "A. RAHMAN", or a part name such as MOHD, NUR or SITI, keeps the full name). A blank gender, a name that already starts with a title (MRS, DR and so on), or a child gives the full name with no title. To turn this off, set `title_names` to **No** in Settings.
 
 **Gender from the IC.** An adult with a blank GENDER gets Mr. or Ms. from the last digit of their IC number in the details file (odd = Mr., even = Ms.). A GENDER you typed is never changed, and children are not affected.
 
@@ -89,7 +89,7 @@ Each row with a DOC (Date of Collection) is one collection. A row is a child's c
 - If the cell is empty, or does not hold a usable date, the app counts 14, 270 (or 180 to 1,080 for a child) days from DOC instead.
 - When that happens, the app notes it on the **Data check** tab.
 
-> **Note.** A "sensible date" is on or after the DOC, and no more than 180 days later than the normal date (DOC + 14, + 270, or the child's check-up day). A later date is treated as a typo, noted on Data check, and the normal date is used.
+> **Note.** A "sensible date" is not too soon after the DOC (at least 7 days for the 1st follow-up, 90 days for the 2nd, a third of the wait for a child's check-up), and no more than 180 days later than the normal date (DOC + 14, + 270, or the child's check-up day). Any other date is treated as a typo, listed on Data check, and the normal date is used.
 
 ### What it promises
 
@@ -485,6 +485,10 @@ The app never resends these by itself, so a customer never gets the same message
 
 Within 5 minutes, every row with that number stops getting messages.
 
+Keep the sheet's name (**Opt-out**) and its heading `phone`. If the app cannot find them, it messages nobody and says so on the Data check tab.
+
+If your customer file has a `STATUS` column, you can also type `Stop` there. It stops all of that customer's rows, everyone on the same number, and the same name on any other number (Data check lists those). Blank, `Active` or `OK` means messages may go out; any other word also stops them, and Data check asks you to confirm.
+
 You can reply to the customer as you wish.
 
 ### Task 7. Send late (missed) messages
@@ -525,21 +529,22 @@ You can write the messages in your own words and style. Each message goes out ex
 
 The messages are on the **Messages** sheet of FollowUp Settings.xlsx.
 
-- The `name` column says which message it is. **Do not change it.**
-- The `text` column is what the customer receives. **This is what you edit.**
+- The first column says when each message is sent.
+- The yellow **Text** column is what the customer receives. **This is what you edit.**
 
-| `name` | When it is sent | Who reads it |
-|---|---|---|
-| `followup_1_adult` | Adults: 1st follow-up (about 14 days after DOC) | The customer |
-| `followup_2_adult` | Adults: 2nd follow-up (about 270 days after DOC) | The customer |
-| `followup_1_child` | Children: 1st check-up reminder (about 6 months after DOC) | The parent |
-| `followup_kid_next` | Children: check-ups 2 to 6 (every 6 months after that) | The parent |
-| `announcement` | Only for one-off notices on the Scheduled sheet | Whoever the notice is for |
+| When it is sent | Who reads it |
+|---|---|
+| Adults: 14 days after collection | The customer |
+| Adults: about 9 months after collection | The customer |
+| Kids (under 18): 1st check-up, 6 months after collection | The parent, or the teenager |
+| Kids (under 18): check-ups 2 to 6, every 6 months | The parent, or the teenager |
+| Everyone: during their birthday month | The customer (a child's goes to the number on file) |
+| One-off notice | Only used by the Scheduled sheet |
 
 ### How to edit a message
 
 1. Click **Open Messages & Settings**, and go to the **Messages** sheet.
-2. Click the `text` cell of the message you want to change.
+2. Click the yellow **Text** cell of the message you want to change.
     - Edit it in the formula bar at the top of Excel. Long text is easier to read there.
 3. Save, and close Excel.
 4. In the app, click **Check the file now**.
@@ -571,7 +576,7 @@ Words in curly brackets are replaced with each customer's own details.
 
 So `OR NO` becomes `{or_no}`.
 
-**You can also add your own details.** Add a row to the **Settings** sheet. For example, put `shop_phone` in the `setting` column and your number in the `value` column. Then `{shop_phone}` works in every message.
+**You can also add your own details.** Add a row under the last one on the **Settings** sheet. For example, type `Voucher code` in the first column and `ABC10` next to it. Then `{voucher_code}` works in every message.
 
 > **Note.** Names appear exactly as staff typed them. Most names in the shop's file are in capital letters.
 > So "Hi {name}" becomes "Hi Mr. TAN" for an adult with GENDER M: with a title only the first word of the name is used. With a blank gender it stays "Hi TAN AH KOW" (switch off with `title_names` = No).
@@ -676,32 +681,32 @@ To change something:
 
 | Sheet | What it holds |
 |---|---|
+| **Settings** | Ten yellow cells: shop name, owner's number, go-live date, the four On/Off switches, sending hours, daily limit. |
 | **Messages** | The wording of your messages. See [section 8](#8-writing-your-messages). |
-| **Rules** | When each message is sent. |
 | **Opt-out** | Phone numbers that must never get a message. |
-| **Settings** | Your shop name, sending hours, daily limit and start date. |
-| **Scheduled** | One-off notices on a set date. Not used for follow-ups. Leave `enabled` as No unless the developer sets one up. |
-| **Help** | Short instructions inside the file. |
+| **Scheduled** | One-off notices on a set date. Not used for follow-ups. Leave Enabled on No unless the developer sets one up. |
+| **Help** | One short page of instructions. |
+| Rules and Advanced (hidden) | Timing and technical settings, for support. Right-click a sheet tab > **Unhide**. |
 
 ### Common changes
 
 | I want to... | Do this |
 |---|---|
 | Change a message's wording | See [section 8](#8-writing-your-messages). |
-| Stop the adults' 1st follow-up | Rules sheet: set `enabled` to **No** on row F1. |
-| Stop the adults' 2nd follow-up | Rules sheet: set `enabled` to **No** on row F3. |
-| Stop a child's check-ups | Rules sheet: set `enabled` to **No** on rows K1 to K6 (or only the ones you want to stop). Rows F2 and F4 are old and stay **No**. |
-| Change the sending hours | Settings sheet: change `send_start` and `send_end`. |
+| Stop the adults' 1st or 2nd follow-up | Settings sheet: **1st follow-up** or **2nd follow-up** to **Off**. |
+| Stop the kids' check-ups | Settings sheet: **Kids' check-ups** to **Off**. |
+| Stop birthday messages | Settings sheet: **Birthday messages** to **Off**. |
+| Change the sending hours | Settings sheet: **Send from** and **Send until**. |
 | Stop messaging someone | Opt-out sheet: add their phone number. |
 
 ### Please do not
 
 - Rename or move either Excel file. If you must, click **Choose a different file** and pick it again.
 - Rename the sheets.
-- Delete rows on the Rules sheet. Set `enabled` to No instead.
+- Delete rows on the Settings sheet or the hidden Rules sheet. Use the On/Off switches instead.
 - Change the `id` or `series` columns on the Rules sheet.
 
-### The Rules sheet
+### The Rules sheet (hidden, for support)
 
 Each row is one message rule. These columns control timing:
 
@@ -712,7 +717,9 @@ Each row is one message rule. These columns control timing:
 | `grace_days` | How many days late a message may still go out by itself. | 10 and 14 |
 | `enabled` | Yes to send this message, No to stop it. | Yes |
 
-### The Settings sheet
+### All settings (for support)
+
+The first ten are on the **Settings** sheet under plain names; the rest are on the hidden **Advanced** sheet. In a settings file made before 22 Dec 2026 they are all on the Settings sheet.
 
 | Setting | Delivered value | What it means |
 |---|---|---|
@@ -731,14 +738,16 @@ Each row is one message rule. These columns control timing:
 | `start_date` | your go-live date | Nothing due before this date is ever sent. |
 | `shop_phone` | (blank) | Optional. The shop's own WhatsApp number. Use the owner's own WhatsApp number (the owner then notifies themselves). Used for **Send me a test** and for a **daily summary** (counts only, no names) in the last hour of sending; if it fails it is tried once more. The same summary is shown at the top of the **Activity** tab, even when this is blank. **If the summary does not arrive one evening, the app or the PC was not running: open FollowUp Desk.** |
 | `approve_first_day` | Yes | Yes = until the first message has really gone out, each day's messages wait for **Approve today's messages** on Due now. No = send without asking. |
-| `child_item_types` | KID | The word in ITEM TYPE that marks a child's collection. Several words: separate them with commas. Data check lists every item type and marks the ones that count as a child. |
-| `col_customer_type` | CUSTOMER TYPE | Optional. If you add a column with this heading to the customer file and type ADULT or KID in a row, that decides for the row, whatever ITEM TYPE says. Leave the column out if you do not need it. |
+| `child_item_types` | KID | The word in ITEM TYPE that marks a child's collection when no birth date is known. Several words: separate them with commas. Data check lists every item type and marks the ones that count as a child. |
+| `col_customer_type` | CUSTOMER TYPE | Optional. If you add a column with this heading to the customer file and type ADULT or KID in a row, that decides for the row, whatever the birth date or ITEM TYPE says. Leave the column out if you do not need it. |
 | `future_days_allowed` | 60 | A DOC further ahead than this is treated as a typo. |
 | `customer_sheet` | (blank) | Blank means read every sheet with the right headings. Or type one sheet's name. |
 | `details_file` | (blank) | Optional. Your customer details (POS) file: its file name if it is in the same folder as FOLLOW UP.xlsx, or its full path. Blank = the file linked in the app (More > Link the customer details (POS) file), if any. This setting wins when both are set. |
 | `details_col_name`, `details_col_phone`, `details_col_ic`, `details_col_dob`, `details_col_gender`, `details_col_active` | ENAME, HANDPHONE, CONTACT, NIDENTITY, DOB, GENDER, ACTIVE | The headings in the details file (the shop's POS export). Several phone headings may be separated by commas; every number is used. Common headings (e.g. NAME, MOBILE, NRIC, DATE OF BIRTH) are found when these are missing. Only one of the IC number and DOB is needed; gender and active are optional. Settings files made before 18 Dec 2026 show NAME, CONTACT NO, IC NO, DOB here: they still read the POS export. |
 
-**Settings files made before 13 Dec 2026** do not have the birthday rows. Add them by hand (on a backup): a Messages row `birthday` (one wording that suits adults and children, e.g. "Happy birthday, {name}! Warm wishes from all of us at {shop_name}."; files that already have a `birthday` row: check its wording) and one Rules row B1 (name "Birthday wishes, on the day (everyone)", enabled Yes, audience All, when Yearly, date_column birthday, offset_days 0, grace_days 0, message birthday, series BDAY, due_column blank). Settings files made between 13 and 18 Dec 2026 have B1 (adults) and B2 (children) instead: they work too; to change to one rule, set B1's audience to All, grace_days to 0, and switch B2 to No (keep the row: its history still counts). A new settings file made with **Choose a different file** has them already.
+**Moving an older settings file to the new layout** (support): run `venv\Scripts\python.exe -m followup_desk.template --upgrade "FollowUp Settings.xlsx" "FollowUp Settings new.xlsx"`. It copies the shop's values, wording, timing, notices and opt-outs, and only reads the old file. Check the new file, close the app, keep the old file as a backup, then give the new one the name `FollowUp Settings.xlsx`.
+
+**Settings files made before 13 Dec 2026** do not have the birthday rows. The upgrade above adds them. Or add them by hand (on a backup): a Messages row `birthday` (one wording that suits adults and children, e.g. "Happy birthday month, {name}! Warm wishes from all of us at {shop_name}."; files that already have a `birthday` row: check its wording) and one Rules row B1 (name "Birthday wishes, during the birthday month (everyone)", enabled Yes, audience All, when Birth month, date_column birthday, offset_days 0, grace_days 0, message birthday, series BDAY, due_column blank). Settings files made between 13 and 18 Dec 2026 have B1 (adults) and B2 (children) instead: they work too; to change to one rule, set B1's audience to All, `when` to Birth month, and switch B2 to No (keep the row: its history still counts). A new settings file made with **Choose a different file** has them already.
 
 The settings starting with `col_` hold your customer file's headings: `col_date` is DOC, `col_name` is NAME, and so on. Change them only if a heading is ever renamed.
 
@@ -768,6 +777,7 @@ Start with the banner, or the latest notice in the footer. It always says what t
 | "Choose your customer file to begin" | Click **Choose a different file** and pick FOLLOW UP.xlsx. |
 | "Setting 'shop_name' is empty" | Click **Open Messages & Settings**, type the shop name, and save. |
 | "The messages and settings file ... was not found" | The settings file was moved, renamed or deleted. Put it back next to FOLLOW UP.xlsx. Or pick the customer file again to make a new one. |
+| "The Rules sheet has a new rule ... but no longer has ..." | A rule was renamed. Nothing is sent, so nobody gets a message twice. Contact support. |
 | "The data file cannot be read right now" | The file is open and locked. Close it in Excel. The app tries again within 5 minutes. |
 | "The data file could not be opened. It may be half-saved or damaged" | Open the file in Excel and save it again. |
 
@@ -777,7 +787,7 @@ Start with the banner, or the latest notice in the footer. It always says what t
 |---|---|
 | "WhatsApp is not connected" | Reconnect. See [Task 8](#task-8-reconnect-whatsapp). |
 | "...the QR code was not scanned within 3 minutes, or the WhatsApp window was closed" | Click **Connect WhatsApp** again. Keep the Edge window open while you scan. |
-| "...needs a component that is not on this PC yet" (Data check) | Close the app, run `install.bat` once with internet, then start the app again. Only birthday messages wait for this. |
+| "...needs a component that is not on this PC yet" (Data check) | Close the app, run `install.bat` once with internet, then start the app again. Birthday messages and follow-ups wait for this. |
 | "Microsoft Edge could not be opened for WhatsApp Web" | Restart the PC. If it still fails, run `install.bat` again. It checks Edge. |
 | "Stopped after 3 problems in a row" | Check the shop phone and the Activity tab. Then click Turn OFF and Turn ON. |
 
@@ -902,11 +912,11 @@ Copy these three files to a USB drive or the shop's backup:
 
 The app also keeps a daily copy of `state.db` by itself (made when it opens and at the first check of each day): the last 7 days, in `%LOCALAPPDATA%\FollowUpDesk\backup` (named `state-YYYY-MM-DD.db`). These copies stay on the same PC, so they do not replace the weekly copy to a USB drive.
 
-**If `state.db` is lost or damaged:** close the app, copy the newest `state-YYYY-MM-DD.db` from the `backup` folder into `%LOCALAPPDATA%\FollowUpDesk`, rename it to `state.db`, and open the app again. Messages sent after that copy was made are not in it: check the Activity tab against WhatsApp for that day.
+**If `state.db` is lost or damaged:** close the app, copy the newest `state-YYYY-MM-DD.db` from the `backup` folder into `%LOCALAPPDATA%\FollowUpDesk`, and rename it to `state.db`. Messages sent after that copy was made are not in it and could go out twice, so **before opening the app**, set `start_date` in the Settings sheet to tomorrow's date. Anything that was due up to today is then not sent by the app; check WhatsApp and send what is missing by hand. If `state.db` is missing, the app refuses to start until this is done.
 
 ### Important
 
-- **Never delete `state.db` on the shop PC.** Without it, the app forgets who already got which message. (`Remove FollowUp Desk.bat` asks before deleting it.)
+- **Never delete `state.db` on the shop PC.** Without it, the app forgets who already got which message. (`Remove FollowUp Desk.bat` deletes it only if you type DELETE.)
 - **Keep the folder `%LOCALAPPDATA%\FollowUpDesk\wa-profile` private.** It is the PC's WhatsApp login. Never copy, email or sync it.
 - **Protect the PC** with a Windows password. If possible, also turn on BitLocker drive encryption.
 

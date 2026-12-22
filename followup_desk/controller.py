@@ -22,8 +22,8 @@ from .config import AppConfig
 from .domain import mask_phone
 from .runner import CycleReport, Plan, Runner, shop_phone
 from .sender import Outcome, Sender
-from .store import Store
-from .workbook import Book, load_book
+from .store import HistoryMissing, Store, check_history
+from .workbook import PAUSED, Book, load_book
 
 log = logging.getLogger("followup")
 RETENTION_DAYS = 730
@@ -69,6 +69,7 @@ class Worker(threading.Thread):
 
     def run(self) -> None:
         try:
+            check_history(self.db_path)
             self.store = Store(self.db_path)
             now = self.now_fn()
             interrupted = self.store.recover_pending(now)
@@ -82,6 +83,12 @@ class Worker(threading.Thread):
                             "CHECK THE CHAT on the Activity tab.", interrupted)
                 self.events.put(("notice", f"{interrupted} message(s) were interrupted last time. "
                                            "Check them in the Activity tab."))
+        except HistoryMissing as exc:
+            log.error("The send history (state.db) is missing. Newest copy: %s. Nothing is sent.", exc.newest.name)
+            self.events.put(("fatal", "The app's record of sent messages (state.db) is missing, so nothing is sent: "
+                                      "customers could get the same message twice. Contact support, who can put back "
+                                      f"the copy {exc.newest.name} from the app's backup folder."))
+            return
         except Exception:
             log.exception("The app could not start")
             self.events.put(("fatal", "The app could not start. Close it and open it again. If this keeps "
@@ -89,6 +96,7 @@ class Worker(threading.Thread):
             return
         while True:
             name, kwargs = self._commands.get()
+            failed = None
             if name == "quit":
                 break
             try:
@@ -96,11 +104,12 @@ class Worker(threading.Thread):
             except Exception:  # a bug or an odd file must never kill the worker
                 doing = DOING.get(name, "working")
                 log.exception("Something went wrong while %s. The app carries on and tries again.", doing)
-                self.events.put(("error", f"Something went wrong while {doing}. The app carries on and will try "
-                                          "again at the next check. If it keeps happening, contact support."))
+                failed = (f"Something went wrong while {doing}. The app carries on and will try "
+                          "again at the next check. If it keeps happening, contact support.")
+                self.events.put(("error", failed))
             finally:
                 if name == "cycle":
-                    self.events.put(("cycle_done", None))
+                    self.events.put(("cycle_done", failed))
         self._shutdown()
 
     def _shutdown(self) -> None:
@@ -183,8 +192,8 @@ class Worker(threading.Thread):
         book = self._load()
         phone = shop_phone(book) if book.ok else None
         if phone is None:
-            self.events.put(("notice", "To send yourself a test, type the shop's own WhatsApp number in the "
-                                       "Settings sheet (setting shop_phone), save, and try again."))
+            self.events.put(("notice", "To send yourself a test, type the owner's WhatsApp number on the "
+                                       "Settings sheet (shop_phone), save, and try again."))
             return
         problem = self.sender.ready()  # type: ignore[union-attr]
         if problem:
@@ -208,7 +217,7 @@ class Worker(threading.Thread):
         else:
             error = book.fatal[0] if book.fatal else "The data file could not be read."
         names = {self.store.ledger_id(k): c.name for c in book.customers  # type: ignore[union-attr]
-                 for k in (c.key, c.yearly_person) if k}
+                 for k in (c.key, *c.people, *c.yearly_people)}
         rules = {r.id: r.name for r in book.rules}
         rules.update({s.rule.id: s.name for s in book.scheduled})
         recent = [dict(row, name=names.get(row["customer_id"], row["customer_id"]),
@@ -227,6 +236,7 @@ class Controller:
         self.enabled = cfg.enabled and bool(cfg.workbook)
         self.busy = False
         self.fatal: str | None = None
+        self.cycle_error: str | None = None     # the last check failed: the banner stays red until one succeeds
         self.snapshot: Snapshot | None = None
         self.notices: list[str] = []
         self._stop: threading.Event | None = None
@@ -316,6 +326,7 @@ class Controller:
                 if self.stuck:
                     log.info("The slow check has finished; the app is running normally again.")
                 self.busy = self.stuck = False
+                self.cycle_error = payload
             elif kind == "whatsapp":
                 self.whatsapp = payload
             elif kind == "fatal":
@@ -367,11 +378,16 @@ class Controller:
             return "error", snap.error
         if not self.enabled:
             return "off", "OFF. Nothing will be sent."
+        if self.cycle_error:
+            return "error", self.cycle_error
         if self.busy:
             return "ok", "ON. Checking and sending now..."
         report = snap.report if snap else None
         if report and (report.blocked or report.aborted):
             return "wait", "ON, but waiting: " + (report.blocked or report.aborted or "")
+        paused = next((i.text for i in snap.book.issues if i.where == PAUSED), "") if snap and snap.book else ""
+        if paused:
+            return "wait", "ON, but waiting: " + paused
         minutes = max(0, int((self._next_run - self._clock()) // 60) + 1)
         last = ""
         if snap and snap.kind == "cycle" and snap.book and snap.book.settings:

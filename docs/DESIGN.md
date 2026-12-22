@@ -1,6 +1,6 @@
 # FollowUp Desk: Design
 
-Why the app is built the way it is. Current as of 10 Dec 2026. Older design notes: git history.
+Why the app is built the way it is. Current as of 22 Dec 2026. Older design notes: git history.
 For the code map see `docs/MAINTAINER.md`; for daily use see `docs/GUIDE.md`.
 
 ## 1. The core promise
@@ -9,6 +9,22 @@ Read the shop's Excel customer log, and send each pre-typed WhatsApp follow-up *
 
 One rule decides every unclear case: **a missed message can be fixed later; a duplicate cannot.**
 So whenever the app is unsure, it does not send, and it tells the shop.
+
+**Objectives.** Every change should serve one of these; when two conflict, the higher one in this order wins: 3, 2, 7, 4, 8,
+then the rest.
+
+| # | Objective | How we know it is met | Today |
+|---|---|---|---|
+| 1 | Each customer gets the right message at the right time | Adults: 14 and 270 days after collection. Children: every 180 days, 6 times. Birthdays: during the birthday month | Built; live WhatsApp sending not proven |
+| 2 | Never the same message twice | 0 duplicates, also after a restart or a lost file | Built |
+| 3 | STOP is always respected | 0 messages to someone who opted out, on any of their rows or numbers | Built |
+| 4 | Adults and children are told apart correctly | Under 18 on the day the message is due = child | Built; about 270 people have no birth date, so ITEM TYPE decides for them |
+| 5 | Staff need no technical knowledge | Setup asks a few plain questions; daily work is only Excel; every problem says what to do next | Built; to be confirmed with staff in the pilot |
+| 6 | The shop sees when its data is out of date | Newest collection and file dates are visible | Not built |
+| 7 | Customer data stays private | Files only read; no names, numbers or birth dates in the send history or logs | Built (R15 log scrubbing open) |
+| 8 | The shop's number is protected | At most 30 a day, slow gaps, sending hours only, stops after 3 problems in a row | Built |
+
+The steps that close the gaps, in order: `CHECKLIST.md` section 1.
 
 ## 2. How messages are sent (decision for the contract)
 
@@ -40,6 +56,7 @@ Moving to B later changes only the `Sender` class.
 | 8 | One worker thread owns the browser and the database; a second copy of the app refuses to start | No races |
 | 9 | Bad row = skipped and listed; bad structure or setting = app stops with a plain message | Staff typing must never cause a wrong send |
 | 10 | The chat box must hold exactly the message text before Enter is pressed (letters and digits compared) | An old draft is never sent |
+| 11 | One name on several numbers is one customer: messages go to the latest number, unless birth dates differ | Owner's decision, 22 Dec 2026 |
 
 ## 4. What happens when things go wrong
 
@@ -57,7 +74,7 @@ Moving to B later changes only the `Sender` class.
 | Browser call stuck | Watchdog turns the banner red: "close the app and open it again" |
 | More than 30 due in a day | The rest go out the next day, still inside the late allowance |
 | Phone, name or DOC corrected after a send | Seen as a new person; may repeat inside its window (accepted; correct typos the same day) |
-| `state.db` lost | Messages still inside their window could repeat: the app keeps a daily copy (7 days) |
+| `state.db` lost | The app refuses to start and names the newest daily copy to restore (7 kept) |
 
 ## 5. Security and privacy
 

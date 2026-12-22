@@ -37,12 +37,13 @@ def edit_workbook(path, fn):
 
 def set_setting(path, key, value):
     def apply(wb):
-        ws = wb["Settings"]
-        for row in ws.iter_rows(min_row=2):
-            if row[0].value == key:
-                row[1].value = value
-                return
-        ws.append([key, value, ""])
+        for ws in (wb[s] for s in ("Settings", "Advanced") if s in wb.sheetnames):
+            name = next(c.column for c in ws[1] if c.value == "setting")      # hidden in the shop's own settings file
+            for r in range(2, ws.max_row + 1):
+                if ws.cell(r, name).value == key:
+                    ws.cell(r, 2).value = value
+                    return
+        wb["Settings"].append([key, value, ""])
     edit_workbook(path, apply)
 
 

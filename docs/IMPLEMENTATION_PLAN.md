@@ -1,14 +1,15 @@
 # FollowUp Desk: Plan and Open Work
 
-What is left to do, and what could come next. Current as of 10 Dec 2026.
+The pilot steps, the engineering register and the backlog. **What to do next, in order: `CHECKLIST.md` section 1.**
+Current as of 22 Dec 2026.
 History of how the plan got here (phases 1-3, owner answers, add-ons A1-A9, numbers N1-N5): `CHANGELOG.md` and git history.
 
 ## 1. Where things stand
 
 - **Built and tested:** reading the shop's file, adult follow-ups F1/F3, children's check-ups K1-K6, Mr./Ms. greeting, scheduled notices,
-  safety limits, first-day approval, test message, daily summary, Activity export, watchdog, foreign numbers.
+  birthday messages from the POS file (.xls or .xlsx), safety limits, first-day approval, test message, daily summary, Activity export, watchdog, foreign numbers.
 - **Not proven:** a real send through the shop's logged-in WhatsApp Web. Only the pilot (section 2) proves it. If it fails, it fails safe (nothing sent, banner says why).
-- **Owner to do (Excel, backup first):** replace `[him/her]` in `followup_1_child` (K1 is held until then); approve `followup_kid_next`; set `start_date` on go-live day; fill `shop_phone` to switch on the daily summary.
+- **Owner to do:** `CHECKLIST.md` section 1 (the `[him/her]` text is already fixed).
 
 ## 2. Pilot on the shop PC
 
@@ -56,22 +57,22 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R11 | Stale draft in chat box could be sent | **Done** 10 Dec (box text must match) |
 | R12 | Lost ledger key silently resent everything | **Done** 10 Dec (app refuses to start; restore backup) |
 | R13 | Formula injection in Activity export | **Done** 10 Dec (cells written as text) |
-| R19 | Daily summary lost on a transient failure (E1) | **Done** 10 Dec: one retry when definitely not sent |
+| E1 | Daily summary lost on a transient failure | **Done** 10 Dec: one retry when definitely not sent |
 | R17 | Unreadable Opt-out sheet still let opted-out people be messaged | **Done** 10 Dec (nobody is messaged until fixed) |
 | R18 | Impossible phone lengths, `#N/A` / invisible names, blank DOC passed silently | **Done** 10 Dec (held or listed on Data check) |
 | R14 | Transitive dependencies not pinned or hashed | Open, Medium: `pip-compile --generate-hashes`, install with `--require-hashes` |
 | R15 | Tracebacks in `technical.log` may quote a cell value or URL | Open, Low: scrub long digit runs |
 | R16 | Legacy ledger (no key) stores an unsalted-hash person id | Open, Low: only for databases from before the key existed; re-key once if any exist |
-| R19 | STATUS opt-out applies to one row, not the person: a second row of the same person (other DOC) is still messaged | Open, **High** (audit 13 Dec): after reading, mark every row of an opted-out person (and phone) inactive |
-| R20 | Opt-out sheet named `Optout`/`OptOuts` is silently ignored (only `Opt-out`/`Opt out` match) | Open, **High**: accept any sheet name starting `opt`/`stop`, else block with a plain message |
-| R21 | `state.db` deleted (uninstaller "delete memory", cleanup, reinstall) starts a fresh ledger; messages still inside their window go out again | Open, **High**: if `state.db` is missing but `backup\state-*.db` exists, refuse to start and say which backup to restore; uninstaller asks to type DELETE |
-| R22 | STATUS words other than opted_out/stop/inactive (e.g. `DNC`, `Do not contact`, `Blocked`) leave the customer active | Open, Medium: any non-blank STATUS outside an "active" list blocks the row with a warning |
-| R23 | Deleting or renaming a retired rule row (F2/F4) in Rules drops its series link; those people can be messaged again | Open, Medium: refuse to start when a ledger rule id is missing from Rules, or store the series in the ledger (migration) |
-| R24 | A cycle that keeps raising still shows green "ON. Next check in N min" | Open, Medium: controller keeps `last_error`; status turns red until a clean cycle |
-| R25 | Typed follow-up date accepted from DOC onwards, so DOC+1 makes F1/K1 due at once | Open, Medium: lower bound `DOC + offset - 14` days, else use DOC+offset with a note |
-| R26 | Malaysian mobile with the wrong digit count (e.g. a note with a digit after the number) is still sent; landlines accepted | Open, Medium: hold (not send) when `malaysian_mobile_length_wrong`; failures otherwise feed the circuit breaker |
-| R27 | Kids on the same number and DOC with a name typo are not merged, so K1-K6 go twice | Open, Medium: apply `_merge_name_typos` within each kind |
-| R28 | Greeting uses the first word: Malay names give "Mr. MOHD", "Ms. NUR" | Open, Medium (owner call): skip common prefixes (MOHD, MUHAMMAD, NUR, SITI...) or use the full name |
+| R19 | STATUS opt-out applies to one row, not the person: a second row of the same person (other DOC) is still messaged | **Done** 22 Dec (a STOP covers the person's rows, their number, and the same name on other numbers) |
+| R20 | Opt-out sheet named `Optout`/`OptOuts` is silently ignored (only `Opt-out`/`Opt out` match) | **Done** 22 Dec (common spellings recognised; no such sheet = nobody is messaged) |
+| R21 | `state.db` deleted (uninstaller "delete memory", cleanup, reinstall) starts a fresh ledger; messages still inside their window go out again | **Done** 22 Dec (refuses to start and names the copy; uninstaller needs DELETE typed) |
+| R22 | STATUS words other than opted_out/stop/inactive (e.g. `DNC`, `Do not contact`, `Blocked`) leave the customer active | **Done** 22 Dec (unknown words stop messages, with a warning) |
+| R23 | A renamed Rules id could send its messages again | **Done** 22 Dec: sending stops until the old id is back; each rule's series is kept in the ledger, so a deleted F2/F4 still counts |
+| R24 | A cycle that keeps raising now turns the banner red until a check succeeds | **Done** 22 Dec |
+| R25 | A follow-up date typed just after DOC sent at once | **Done** 22 Dec: must be at least 7 days and a third of the normal wait after DOC (7, 90, 60-360 days), else DOC + offset and a Data check line. Looser than first proposed: the shop may move a date earlier |
+| R26 | A Malaysian mobile with the wrong digit count is held and listed (landlines are still accepted) | **Done** 22 Dec |
+| R27 | Kids with a name typo on one number and DOC got each check-up twice | **Done** 22 Dec: merged like adults, unless their known birth dates differ (brother and sister) |
+| R28 | Part names (MOHD, NUR, SITI...) are greeted with the full name | **Done** 22 Dec |
 | R29 | Smaller audit items: cycle crossing 22:00 or midnight keeps sending under the old hours/day cap; compose box vanishing counts as SENT; non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; customer-file temp copy left in `%TEMP%` after a hard kill; port 47653 held by another program reads as "already running" | Open, Low |
 
 ## 5. Enhancements backlog (none started; each is optional, owner picks)

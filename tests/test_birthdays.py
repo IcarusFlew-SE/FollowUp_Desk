@@ -7,7 +7,7 @@ import pytest
 from openpyxl import Workbook
 
 from followup_desk.sender import FakeSender
-from followup_desk.workbook import _typed_dob, dob_from_ic, load_book, settings_file_for
+from followup_desk.workbook import PAUSED, _typed_dob, dob_from_ic, load_book, settings_file_for
 from tests.conftest import NOW, TODAY, edit_workbook
 from tests.test_shoplog import COLLECTED, make_companion, make_log
 
@@ -67,7 +67,7 @@ def test_one_wish_a_year_however_many_rows_and_spellings(tmp_path, make_runner):
     next_day = TODAY + timedelta(days=1)                                         # the day after: not again
     runner.cycle(load_book(path, next_day), NOW + timedelta(days=1))
     assert sorted(p for p, _ in wishes(sender)) == ["60123456789", "60125550001"]
-    assert any(t.startswith("Happy birthday, Ms. ALICE!") for _, t in wishes(sender))
+    assert any(t.startswith("Happy birthday month, Ms. ALICE!") for _, t in wishes(sender))
 
 
 def test_same_name_and_birth_date_on_two_numbers_is_wished_once_on_the_latest(tmp_path, make_runner):
@@ -82,7 +82,7 @@ def test_same_name_and_birth_date_on_two_numbers_is_wished_once_on_the_latest(tm
     runner.cycle(book, NOW)
     assert [p for p, _ in wishes(sender)] == ["60175550003"]
     assert any("same name and birth date" in i.text for i in book.issues)
-    assert any("same name has 2 different numbers" in i.text for i in book.issues)    # look-alike list
+    assert any("every message goes to the latest one" in i.text for i in book.issues)
 
 
 def test_unclear_birth_dates_send_nothing_and_are_listed(tmp_path, make_runner):
@@ -111,7 +111,7 @@ def test_a_child_is_wished_on_the_parents_number_and_a_different_name_is_not_mat
     runner, _ = make_runner(sender)
     runner.cycle(load_book(path, TODAY), NOW)
     assert [t for _, t in wishes(sender)] == [
-        "Happy birthday, BEN LIM! Warm wishes from all of us at Test Optical. "
+        "Happy birthday month, BEN LIM! Warm wishes from all of us at Test Optical. "
         "(Reply STOP if you would rather not receive these messages.)"]
 
 
@@ -125,13 +125,14 @@ def test_an_opted_out_number_gets_no_wish(tmp_path, make_runner):
     assert sender.sent == []
 
 
-def test_a_missing_details_file_only_stops_birthdays(tmp_path, make_runner):
+def test_a_missing_details_file_stops_birthdays_and_pauses_follow_ups(tmp_path, make_runner):
     path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"]], None)
     sender = FakeSender()
     runner, _ = make_runner(sender)
     book = load_book(path, TODAY)
     runner.cycle(book, NOW)
-    assert book.ok and len(sender.sent) == 1 and wishes(sender) == []            # the follow-up still goes
+    assert book.ok and sender.sent == []                     # who is under 18 is not known, so follow-ups wait too
+    assert any(i.level == "error" and i.where == PAUSED for i in book.issues)
     assert any(i.level == "error" and "Birthday messages are off" in i.text for i in book.issues)
 
 
@@ -276,8 +277,11 @@ def test_a_typed_gender_is_not_changed_by_the_ic(tmp_path, make_runner):
 
 def test_a_child_is_not_titled_from_an_ic(tmp_path, make_runner):
     path = setup(tmp_path, [[COLLECTED, "BEN LIM", "016-5550202", "", 103, "KID"]], None)
-    make_details(tmp_path, [["BEN LIM", "016-5550202", IC_ODD, None]])
-    assert ids_book(path)["BEN LIM"].text.get("title", "") == ""
+    make_details(tmp_path, [["BEN LIM", "016-5550202", "161014-14-5677", None]])
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    runner.cycle(load_book(path, TODAY), NOW)
+    assert len(sender.sent) == 1 and "BEN LIM!" in sender.sent[0][1] and "Mr." not in sender.sent[0][1]
 
 
 def test_a_typed_gender_that_is_not_m_or_f_is_not_overwritten_by_the_ic(tmp_path, make_runner):
@@ -382,7 +386,7 @@ def test_ic_numbers_in_the_customer_file_itself_give_one_wish_without_a_details_
     book = load_book(path, TODAY)
     runner.cycle(book, NOW)
     runner.cycle(load_book(path, TODAY), NOW)
-    assert [t[:30] for _, t in wishes(sender)] == ["Happy birthday, Ms. ALICE! War"]     # even IC digit: Ms.
+    assert [t[:30] for _, t in wishes(sender)] == ["Happy birthday month, Ms. ALIC"]     # even IC digit: Ms.
     text = " ".join(i.text for i in book.issues)
     assert "3 birth dates read" in text and "1 have no IC number" in text
 
@@ -444,7 +448,7 @@ def test_the_pos_export_is_read_with_the_default_settings(tmp_path, make_runner)
     runner.cycle(book, NOW)
     got = {p: t for p, t in wishes(sender)}
     assert sorted(got) == ["60123456789", "60125550001"]
-    assert got["60125550001"].startswith("Happy birthday, Mr. ALI!")     # from the gender column (no IC)
+    assert got["60125550001"].startswith("Happy birthday month, Mr. ALI!")     # from the gender column (no IC)
     assert any("1 rows marked inactive were not used" in i.text for i in book.issues)
 
 
@@ -487,7 +491,7 @@ def test_a_csv_export_says_to_save_it_as_xlsx(tmp_path, make_runner):
     runner, _ = make_runner(sender)
     book = load_book(path, TODAY, details_file=str(tmp_path / "pos.csv"))
     runner.cycle(book, NOW)
-    assert book.ok and len(sender.sent) == 1 and wishes(sender) == []        # the follow-up still goes
+    assert book.ok and sender.sent == [] and any(i.where == PAUSED for i in book.issues)
     assert any(i.level == "error" and "Excel Workbook (*.xlsx)" in i.text for i in book.issues)
 
 
@@ -503,20 +507,21 @@ def test_a_number_found_under_another_name_is_counted_not_matched(tmp_path, make
                for i in book.issues)
 
 
-def test_birthdays_are_one_rule_for_everyone_sent_on_the_day_only(tmp_path, make_runner):
+def test_birthdays_are_one_rule_for_everyone_sent_during_the_month(tmp_path, make_runner):
     path = setup(tmp_path, [[COLLECTED, "ALICE TAN", "012-3456789", "F", 101, "SV"],
                             [COLLECTED, "BEN LIM", "016-5550202", "M", 103, "KID"]],
-                 [["ALICE TAN", "012-3456789", "901015-14-5678", None],          # birthday tomorrow
-                  ["BEN LIM", "016-5550202", "161013-14-5678", None]])           # birthday yesterday
+                 [["ALICE TAN", "012-3456789", "901031-14-5678", None],          # last day of this month
+                  ["BEN LIM", "016-5550202", "161101-14-5678", None]])           # next month
     sender = FakeSender()
     runner, _ = make_runner(sender)
     book = load_book(path, TODAY)
     assert [(r.id, r.audience.value) for r in book.rules if r.date_column == "birthday"] == [("b1", "all")]
     runner.cycle(book, NOW)
-    assert wishes(sender) == []                                                    # neither is today
-    tomorrow, _ = make_runner(sender, net=NOW + timedelta(days=1), db="next.db")
-    tomorrow.cycle(load_book(path, TODAY + timedelta(days=1)), NOW + timedelta(days=1))
-    assert [p for p, _ in wishes(sender)] == ["60123456789"]                       # on the day itself
+    assert [p for p, _ in wishes(sender)] == ["60123456789"]
+    later = timedelta(days=18)                                                     # 1 November
+    november, _ = make_runner(sender, net=NOW + later)
+    november.cycle(load_book(path, TODAY + later), NOW + later)
+    assert [p for p, _ in wishes(sender)] == ["60123456789", "60165550202"]
 
 
 def test_new_settings_files_name_the_pos_headings(tmp_path):
@@ -623,7 +628,7 @@ def fails_with(error):
     (OSError(22, "network name is no longer available"), "drive or network"),
     (FileNotFoundError(2, "gone"), "was not found"),
 ])
-def test_a_pos_file_that_cannot_be_reached_only_stops_birthdays(tmp_path, make_runner, monkeypatch, error, says):
+def test_a_pos_file_that_cannot_be_reached_stops_birthdays_and_pauses_follow_ups(tmp_path, make_runner, monkeypatch, error, says):
     path, pos = xls_setup(tmp_path, old_xls(XLS_ROWS))
     monkeypatch.setattr(type(pos), "read_bytes", fails_with(error))
     sender = FakeSender()
@@ -631,7 +636,10 @@ def test_a_pos_file_that_cannot_be_reached_only_stops_birthdays(tmp_path, make_r
     book = load_book(path, TODAY, details_file=str(pos))
     runner.cycle(book, NOW)
     assert len(birthday_errors(book)) == 1 and says in birthday_errors(book)[0]
-    assert wishes(sender) == [] and len(sender.sent) == 5                                # follow-ups still go
+    assert sender.sent == [] and any(i.where == PAUSED for i in book.issues)
+    monkeypatch.undo()                                                                   # the drive is back
+    runner.cycle(load_book(path, TODAY, details_file=str(pos)), NOW)
+    assert len(sender.sent) == 8                                                         # 5 follow-ups + 3 wishes
 
 
 def test_a_pc_without_the_new_component_says_to_run_the_installer(tmp_path, monkeypatch):
