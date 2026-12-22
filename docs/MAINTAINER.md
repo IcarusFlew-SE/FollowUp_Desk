@@ -13,7 +13,7 @@ Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.
 | `Start FollowUp Desk.bat` | Opens the app without a console; plain message if setup was not run |
 | `Try Demo.bat` | Demo with made-up data and a fake sender |
 | `Remove FollowUp Desk.bat` | Removes shortcuts; asks before deleting `%LOCALAPPDATA%\FollowUpDesk` |
-| `requirements.txt` | 3 pinned packages: `openpyxl`, `playwright`, `tzdata` |
+| `requirements.txt` | 4 pinned packages: `openpyxl`, `playwright`, `tzdata`, `xlrd` (old .xls POS export only; after an update that adds a package, re-run `install.bat`) |
 | `requirements-dev.txt`, `pytest.ini`, `tests/` | Automated tests (developers only) |
 | `docs/verification/` | Reproducible check scripts (data, GUI, Edge, shortcuts) |
 

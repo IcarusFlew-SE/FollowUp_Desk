@@ -1,11 +1,13 @@
 """Birthday messages from the optional customer-details file (e.g. a POS export with IC numbers). Made-up people only."""
+import builtins
+import struct
 from datetime import date, datetime, timedelta
 
 import pytest
 from openpyxl import Workbook
 
 from followup_desk.sender import FakeSender
-from followup_desk.workbook import dob_from_ic, load_book, settings_file_for
+from followup_desk.workbook import _typed_dob, dob_from_ic, load_book, settings_file_for
 from tests.conftest import NOW, TODAY, edit_workbook
 from tests.test_shoplog import COLLECTED, make_companion, make_log
 
@@ -522,3 +524,128 @@ def test_new_settings_files_name_the_pos_headings(tmp_path):
     values = {row[0]: row[1] for row in LOG_SETTINGS}
     assert (values["details_col_name"], values["details_col_phone"], values["details_col_ic"]) == \
         ("ENAME", "HANDPHONE, CONTACT", "NIDENTITY")
+
+
+# ----------------------------------------------------------------------------- the POS's own old .XLS file (Excel 2 format)
+
+def old_xls(rows):
+    """The bytes of a made-up Excel 2.x sheet, the format the shop's POS exports."""
+    def record(code, body):
+        return struct.pack("<HH", code, len(body)) + body
+    out = record(0x0009, struct.pack("<HH", 7, 0x10))                                   # start of sheet
+    for r, row in enumerate(rows):
+        for c, v in enumerate(row):
+            at = struct.pack("<HH", r, c) + b"\x40\x00\x00"
+            if isinstance(v, str):
+                out += record(0x0004, at + bytes([len(v)]) + v.encode("cp1252"))
+            elif v is not None:
+                out += record(0x0003, at + struct.pack("<d", v))
+    return out + record(0x000A, b"")                                                    # end of sheet
+
+
+XLS_ROWS = [("active", "ename", "nidentity", "dob", "gender", "handphone"),
+            (1, "ALICE TAN", "901014-14-5678", "14-Oct-90", "F", 123456789),            # a number that lost its leading 0
+            (1, "ALI BIN ABU", "-   -", "14-Oct-85", "M", "012-5550001"),               # birth date only
+            (1, "SITI AMINAH", "901014-14-5678", "-   -", "F", "012-5550002"),          # IC number only
+            (1, "TAN AH KOW", "", "-   -", "M", "012-5550003"),                         # neither
+            (0, "BOB LEE", "801014-14-5677", "14-Oct-80", "M", "012-5550004")]          # inactive
+XLS_LOG = [[COLLECTED, name, phone, "F", 101 + i, "SV"] for i, (name, phone) in enumerate([
+    ("ALICE TAN", "012-3456789"), ("ALI BIN ABU", "012-5550001"), ("SITI AMINAH", "012-5550002"),
+    ("TAN AH KOW", "012-5550003"), ("BOB LEE", "012-5550004")])]
+
+
+def xls_setup(tmp_path, data):
+    path = make_log(tmp_path, XLS_LOG)
+    make_companion(path)
+    pos = tmp_path / "pos system" / "DB01.XLS"
+    pos.parent.mkdir()
+    pos.write_bytes(data)
+    return path, pos
+
+
+def birthday_errors(book):
+    return [i.text for i in book.issues if i.level == "error" and i.where == "Birthday messages"]
+
+
+def test_the_pos_xls_is_read_where_it_is_and_never_changed(tmp_path, make_runner):
+    path, pos = xls_setup(tmp_path, old_xls(XLS_ROWS))
+    before = pos.read_bytes()
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY, details_file=str(pos))
+    runner.cycle(book, NOW)
+    assert birthday_errors(book) == []
+    assert sorted(p for p, _ in wishes(sender)) == ["60123456789", "60125550001", "60125550002"]
+    assert any("3 birth dates read; 1 rows without a usable IC number or date of birth; 1 rows marked inactive" in i.text
+               for i in book.issues)
+    assert pos.read_bytes() == before and [f.name for f in pos.parent.iterdir()] == ["DB01.XLS"]
+
+
+@pytest.mark.parametrize("raw, born", [
+    ("14-Oct-90", date(1990, 10, 14)),
+    (" 5-jan-07 ", date(2007, 1, 5)),
+    ("14-Oct-26", date(2026, 10, 14)),           # born today
+    ("15-Oct-26", date(1926, 10, 15)),           # tomorrow cannot be a birth date, so 1926
+    ("29-Feb-28", date(1928, 2, 29)),
+    ("01-Jan-45", date(1945, 1, 1)),
+    ("14-Oct-1990", date(1990, 10, 14)),
+])
+def test_a_birth_date_with_a_month_name_is_read(raw, born):
+    assert _typed_dob(raw, None, TODAY) == (born, False)
+
+
+@pytest.mark.parametrize("raw", ["-   -", "31-Feb-90", "14-Okt-90", "14-Oct", 33160.0])
+def test_what_is_not_a_birth_date_is_not_guessed(raw):
+    with pytest.raises(ValueError):
+        _typed_dob(raw, None, TODAY)
+
+
+def test_a_half_written_xls_is_never_partly_used(tmp_path):
+    whole = old_xls(XLS_ROWS)
+    path, pos = xls_setup(tmp_path, whole)
+    for size in range(0, len(whole), 7):                      # cut off anywhere, also inside the end mark
+        pos.write_bytes(whole[:size])
+        book = load_book(path, TODAY, details_file=str(pos))
+        assert book.ok and len(birthday_errors(book)) == 1, size
+        assert "export it again from your sales (POS) system" in birthday_errors(book)[0]
+    pos.write_bytes(whole[:-1])
+    assert birthday_errors(load_book(path, TODAY, details_file=str(pos)))
+
+
+def fails_with(error):
+    def fail(*args, **kwargs):
+        raise error
+    return fail
+
+
+@pytest.mark.parametrize("error, says", [
+    (PermissionError(13, "in use"), "cannot be read right now"),
+    (OSError(22, "network name is no longer available"), "drive or network"),
+    (FileNotFoundError(2, "gone"), "was not found"),
+])
+def test_a_pos_file_that_cannot_be_reached_only_stops_birthdays(tmp_path, make_runner, monkeypatch, error, says):
+    path, pos = xls_setup(tmp_path, old_xls(XLS_ROWS))
+    monkeypatch.setattr(type(pos), "read_bytes", fails_with(error))
+    sender = FakeSender()
+    runner, _ = make_runner(sender)
+    book = load_book(path, TODAY, details_file=str(pos))
+    runner.cycle(book, NOW)
+    assert len(birthday_errors(book)) == 1 and says in birthday_errors(book)[0]
+    assert wishes(sender) == [] and len(sender.sent) == 5                                # follow-ups still go
+
+
+def test_a_pc_without_the_new_component_says_to_run_the_installer(tmp_path, monkeypatch):
+    path, pos = xls_setup(tmp_path, old_xls(XLS_ROWS))
+    real = builtins.__import__
+    monkeypatch.setattr(builtins, "__import__",
+                        lambda name, *a, **k: fails_with(ImportError(name))() if name == "xlrd" else real(name, *a, **k))
+    book = load_book(path, TODAY, details_file=str(pos))
+    assert book.ok and "install.bat" in birthday_errors(book)[0]
+
+
+def test_a_new_format_file_named_xls_is_still_read(tmp_path):
+    path, pos = xls_setup(tmp_path, b"")
+    make_details(tmp_path, [["ALICE TAN", "012-3456789", IC_TODAY, None]])
+    pos.write_bytes((tmp_path / DETAILS).read_bytes())
+    book = load_book(path, TODAY, details_file=str(pos))
+    assert birthday_errors(book) == [] and any("1 birth dates read" in i.text for i in book.issues)

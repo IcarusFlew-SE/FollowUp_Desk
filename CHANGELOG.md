@@ -7,6 +7,25 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-22: The POS's own .xls export is read as it is
+
+### Changed
+- The customer details file may be an old-format `.xls` (the shop's POS writes Excel 2 format). It is read into memory in one go and never changed. The format is told from the content, so an .xlsx named .xls works. New pinned dependency `xlrd==2.0.2` (`openpyxl` cannot read .xls): **re-run `install.bat` on PCs that already have the app**. The shop's customer file is still .xlsx only.
+- Birth dates such as `14-Oct-90` and `14-Oct-1990` are read; a two-digit year that would be in the future means 19xx.
+- Missing component, unreachable drive and half-exported file each pause birthdays only, with their own plain message. Before this, a lost network drive could stop the whole load on Python 3.11.
+- The link window shows .xls files; Data check shows the linked file's name, not its full path. `*.xls` is git-ignored.
+
+### Verified
+- `tests/test_birthdays.py`: 64 pass (made-up Excel 2 file, file cut off at many points, dates, unreachable file, missing component). Full suite 519 pass. 9 mutants of the new logic all killed.
+- The real export: every cell equals an independent reader's; 1,592 birth dates read, 1,023 customers matched, 8 adults with a blank GENDER gain Mr./Ms.; about 2 s more per load. File hashes unchanged.
+- Real-file replay without a linked POS file (5 Dec, 18 Dec, 1 Mar 2027, 14 Oct 2027): identical before and after.
+
+### Gaps
+- Password-protected .xls files are not read (listed as "could not be opened"). .csv still needs Save As.
+- Not yet tried on the shop PC, where the POS saves the file.
+
+---
+
 ## [Unreleased] - 2026-12-18: Customer details (POS) file, two ways to link it
 
 ### Changed

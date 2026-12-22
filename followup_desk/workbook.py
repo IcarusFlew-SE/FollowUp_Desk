@@ -7,7 +7,9 @@ temporary copy so an open Excel window can never block or be corrupted by the ap
 from __future__ import annotations
 
 import hashlib
+import io
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -263,16 +265,43 @@ def _read_sheets(path: Path) -> dict[str, list[list[Any]]]:
             wb.close()
 
 
-def _open(path: Path, label: str) -> tuple[dict[str, list[list[Any]]] | None, Book | None]:
+def _read_details_sheets(path: Path) -> dict[str, list[list[Any]]]:
+    """Like _read_sheets, and also the old .xls format that POS systems export. Told apart by content, not by name."""
+    data = path.read_bytes()                              # read once, then let go: the POS can overwrite its file any time
+    if data.startswith(b"PK"):
+        return _read_sheets(path)
+    import xlrd                                           # here, so a PC without it loses birthdays only
+    book = xlrd.open_workbook(file_contents=data, logfile=io.StringIO())      # its notes must not reach our logs
+
+    def value(cell: Any) -> Any:
+        if cell.ctype == xlrd.XL_CELL_DATE:
+            try:
+                return xlrd.xldate_as_datetime(cell.value, book.datemode)
+            except (ValueError, OverflowError):
+                return cell.value
+        if cell.ctype == xlrd.XL_CELL_ERROR:
+            return xlrd.error_text_from_code.get(cell.value, "#N/A")
+        return None if cell.value == "" else cell.value
+    return {norm_key(ws.name): [[value(c) for c in row] for row in ws.get_rows()] for ws in book.sheets()}
+
+
+def _open(path: Path, label: str, read: Any = _read_sheets,
+          fix: str = "open it in Excel, save it") -> tuple[dict[str, list[list[Any]]] | None, Book | None]:
     try:
-        return _read_sheets(path), None
+        return read(path), None
     except FileNotFoundError:
         return None, Book.failed(f"The {label} was not found: {path}")
     except PermissionError:
         return None, Book.failed(f"The {label} cannot be read right now. Close it in Excel and try again.")
+    except ImportError:
+        return None, Book.failed(f"The {label} needs a component that is not on this PC yet. Close the app, run "
+                                 "install.bat once (with internet), and start the app again.")
+    except OSError:  # network or USB drive gone
+        return None, Book.failed(f"The {label} cannot be reached right now. Check that its drive or network is "
+                                 "connected; the app will try again.")
     except Exception:  # corrupt or half-saved file
         return None, Book.failed(f"The {label} could not be opened. It may be half-saved or damaged: "
-                                 "open it in Excel, save it, and the app will try again.")
+                                 f"{fix}, and the app will try again.")
 
 
 def load_book(path: Path | str, today: date | None = None, details_file: str = "") -> Book:
@@ -844,7 +873,7 @@ DETAILS_SYNONYMS = {       # common headings per role, compared with norm_key; t
     "active": ("active", "is_active"),                       # optional
 }
 INACTIVE_WORDS = {"n", "no", "0", "false", "inactive", "tidak"}
-DETAILS_TYPES = (".xlsx", ".xlsm")
+DETAILS_TYPES = (".xls", ".xlsx", ".xlsm")
 
 
 def _wanted(opt: Any, role: str) -> tuple[str, ...]:
@@ -886,12 +915,24 @@ def _dob_order(values: list[Any]) -> str | None:
     return None
 
 
-def _typed_dob(raw: Any, order: str | None) -> tuple[date | None, bool]:
+def _month_name_dob(raw: Any, today: date) -> date | None:
+    """A text date such as 14-Oct-90 (how the POS writes it) or 14-Oct-1990; None for anything else.
+    A two-digit year that would be in the future means 19xx."""
+    for fmt in ("%d-%b-%y", "%d-%b-%Y"):
+        try:
+            born = datetime.strptime(cell_text(raw), fmt).date()
+        except ValueError:
+            continue
+        return born.replace(year=born.year - 100) if fmt.endswith("y") and born > today else born
+    return None
+
+
+def _typed_dob(raw: Any, order: str | None, today: date) -> tuple[date | None, bool]:
     """(birth date, ambiguous) for a DOB cell. An ambiguous text date (both parts 12 or less, different, order unproven)
     gives (None, True): it is not used. Raises ValueError for a cell that is not a date."""
     parts = _slash_parts(raw)
     if parts is None:
-        return parse_date(raw), False
+        return _month_name_dob(raw, today) or parse_date(raw), False
     a, b, year = parts
     if a > 12:
         day, month = a, b
@@ -924,16 +965,17 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
     issues.append(Issue("info", where, f"Customer details file: '{Path(file_name).name}' (from {source})"
                         + ("; the file linked in the app is not used while details_file is filled in"
                            if typed and linked.strip() else "")))
-    if (folder / file_name).is_dir():
+    if os.path.isdir(folder / file_name):                  # unlike Path.is_dir, never raises when a network drive is gone
         issues.append(Issue("error", where, f"details_file '{file_name}' is a folder, not a file. Type the file's name, "
                                             "e.g. Customer Details.xlsx. Birthday messages are off until then."))
         return None
     if Path(file_name).suffix.lower() not in DETAILS_TYPES:
-        issues.append(Issue("error", where, f"'{Path(file_name).name}' is not an Excel workbook (.xlsx). Open it in "
+        issues.append(Issue("error", where, f"'{Path(file_name).name}' is not an Excel file (.xls or .xlsx). Open it in "
                                             "Excel, choose File > Save As > 'Excel Workbook (*.xlsx)', and link that "
                                             "file. Birthday messages are off until then."))
         return None
-    sheets, failed = _open(folder / file_name, f"customer details file '{Path(file_name).name}'")
+    sheets, failed = _open(folder / file_name, f"customer details file '{Path(file_name).name}'", _read_details_sheets,
+                           "export it again from your sales (POS) system")
     if failed:
         issues.append(Issue("error", where, failed.fatal[0] + " Birthday messages are off until it can be read."))
         return None
@@ -941,7 +983,7 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
     want = {role: _wanted(opt, role) for role in DETAILS_SYNONYMS}
     located = _details_heading_row(sheets, want)
     if located is None:
-        issues.append(Issue("error", where, f"'{file_name}' has no heading row with {opt('details_col_name')}, "
+        issues.append(Issue("error", where, f"'{Path(file_name).name}' has no heading row with {opt('details_col_name')}, "
                                             f"{opt('details_col_phone')} and {opt('details_col_ic')} or "
                                             f"{opt('details_col_dob')}. Common headings such as CUSTOMER, MOBILE, NRIC "
                                             "or DATE OF BIRTH are recognised too. Birthday messages are off. Type the "
@@ -952,7 +994,7 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
     for role, found in cands.items():
         if len(found) > 1 and role != "phone":                # several phone columns are all used
             titles = {norm_key(c): cell_text(c) for c in rows[index] if c is not None}
-            issues.append(Issue("error", where, f"'{file_name}' has more than one column that could be the {role} "
+            issues.append(Issue("error", where, f"'{Path(file_name).name}' has more than one column that could be the {role} "
                                                 f"({' or '.join(titles[h] for h in found)}). Type the one to use in the "
                                                 f"setting details_col_{role} in '{SETTINGS_FILE_NAME}'. Birthday "
                                                 "messages are off until then."))
@@ -962,7 +1004,7 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
     records = [{h: v for h, v in zip(headers, row) if h} for row in rows[index + 1:]]
     entries, summary = _birth_entries(
         records, col, lambda raw: normalize_phone(raw, country_code) if cell_text(raw) else None, today)
-    issues.append(Issue("info", where, f"'{file_name}': {summary}"))
+    issues.append(Issue("info", where, f"'{Path(file_name).name}': {summary}"))
     return entries
 
 
@@ -984,7 +1026,7 @@ def _birth_entries(records: list[Mapping[str, Any]], col: Mapping[str, str], pho
             inactive += 1
             continue
         try:
-            typed, ambiguous = _typed_dob(rec.get(col["dob"]), order)
+            typed, ambiguous = _typed_dob(rec.get(col["dob"]), order, today)
         except ValueError:
             typed, ambiguous = None, False
         unclear += ambiguous

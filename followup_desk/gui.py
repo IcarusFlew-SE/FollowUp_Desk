@@ -440,7 +440,7 @@ class App:
     def link_details(self) -> None:
         """Option 2 of 2 for the POS file (option 1: type its name or full path in the setting details_file)."""
         path = filedialog.askopenfilename(title="Pick the customer details (POS) file",
-                                          filetypes=[("Excel", "*.xlsx *.xlsm"), ("All files", "*.*")])
+                                          filetypes=[("Excel", "*.xls *.xlsx *.xlsm"), ("All files", "*.*")])
         if not path:
             return
         self.c.set_details_file(path)

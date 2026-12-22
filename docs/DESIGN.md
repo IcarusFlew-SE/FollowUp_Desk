@@ -70,7 +70,7 @@ Moving to B later changes only the `Sender` class.
   Store only what the messages need (no prescriptions or health results).
 - The optional details file holds IC numbers (national ID). It is read from a temp copy like the shop's file; the IC gives the
   birth date and sex in memory only and is never written to `state.db`, logs or Data check.
-- Dependencies: three pinned packages. Before a release, run `pip-audit` (see `docs/SYSTEM_REVIEW.md` for hash pinning).
+- Dependencies: four pinned packages (`xlrd` only reads the POS system's old .xls export, which `openpyxl` cannot). Before a release, run `pip-audit` (see `docs/SYSTEM_REVIEW.md` for hash pinning).
 
 ## 6. Out of scope (by decision)
 

@@ -1,7 +1,7 @@
 # What to tackle: checklist
 
 One list of everything open, sorted by what it needs. Details stay in their own documents (links in brackets);
-tick items here as they close. Last updated 18 Dec 2026.
+tick items here as they close. Last updated 22 Dec 2026.
 
 Legend: **Owner** = done in Excel by the shop owner (always on a backup first). **Dev** = code change. **Both** = needs a
 decision first, then work.
@@ -14,11 +14,14 @@ decision first, then work.
 - [ ] **Owner:** approve or rewrite `followup_kid_next` (kids' check-ups 2-6)
 - [ ] **Owner:** for birthdays, add one Rules row B1 (All, Yearly, birthday, 0, grace 0, message `birthday`, series
       BDAY) and check the wording of the existing `birthday` message suits adults and parents ([GUIDE](GUIDE.md) section 9)
-- [ ] **Owner:** link the POS export (More > Link the customer details (POS) file, or `details_file`), saved as .xlsx;
+- [ ] **Owner:** link the POS export (More > Link the customer details (POS) file, or `details_file`): the .xls
+      it exports works as it is, always exported to the same folder and name;
       then read the Data check counts: birth dates read, customers matched, "under a different name"
 - [ ] **Both:** pilot on the shop PC, steps P1-P8 ([IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) section 2). The only
       proof that live WhatsApp sending and emoji work
-- [ ] **Dev:** commit the 18 Dec work (POS file, two ways to link, single birthday rule) when asked
+- [x] **Dev:** commit the 18 Dec work (POS file, two ways to link, single birthday rule): done 22 Dec
+- [x] **Dev:** read the POS's own .xls export (dates like 14-Oct-90) where it is saved: done 22 Dec
+- [ ] **Owner:** run `install.bat` once more on every PC that already has the app (one new component, needs internet)
 
 ## 2. Must implement (Dev, High: before or during the pilot)
 
@@ -54,7 +57,7 @@ R27 kid name typos on one number, R8 CI on Python 3.11, R14 hashed dependencies.
       `technical.log` · R16 re-key a legacy ledger
 - [ ] Match POS names on `cname` (Chinese name) as well as `ename`
 - [ ] A "Number changed" sheet (old number → new number) kept by the owner
-- [ ] Accept .csv POS exports directly (today: Save As .xlsx)
+- [ ] Accept .csv POS exports directly (today: Save As .xlsx; .xls and .xlsx are read directly)
 
 ## Analysis: same name on two numbers, use the newest?
 
