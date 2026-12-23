@@ -203,3 +203,10 @@ def test_a_check_that_never_finishes_is_reported_as_stuck_then_clears(app):
     release.set()
     settle(controller, lambda: idle(controller))
     assert not controller.stuck and controller.status()[0] == "ok"
+
+
+def test_the_app_gives_the_round_a_running_clock(app):
+    """R29b: without it the round would keep its start time and send past closing."""
+    controller, _, _ = app
+    settle(controller, lambda: controller.snapshot is not None)
+    assert controller.worker.runner.now_fn is controller.worker.now_fn

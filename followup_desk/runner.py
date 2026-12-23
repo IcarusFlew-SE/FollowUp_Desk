@@ -2,7 +2,7 @@
 
 Order of the safeguards inside `cycle` (each one stops the cycle before anything is sent):
   1. data file valid  2. clock verified  3. inside sending hours  4. WhatsApp connected
-  5. daily cap and batch size  6. per message: claim -> send -> record
+  5. daily cap and batch size  6. per message: still inside sending hours, same day -> claim -> send -> record
   7. circuit breaker after consecutive failures
 """
 from __future__ import annotations
@@ -118,9 +118,11 @@ def _wait(seconds: float, stop: Event | None) -> bool:
 class Runner:
     def __init__(self, store: Store, sender: Sender, net_time: Callable[[], datetime | None],
                  sleep: Callable[[float, Event | None], bool] = _wait,
-                 rng: random.Random | None = None, first_day_approval: bool = False):
+                 rng: random.Random | None = None, first_day_approval: bool = False,
+                 now_fn: Callable[[], datetime] | None = None):
         self.store, self.sender, self.net_time = store, sender, net_time
         self.first_day_approval = first_day_approval     # the real app: True; tests and the demo: False
+        self.now_fn = now_fn         # the time during a round; None: the round's start time throughout (tests)
         self.sleep = sleep
         self.rng = rng or random.Random()
 
@@ -340,9 +342,16 @@ class Runner:
                 report.waiting += len(batch) - index
                 break
 
+            now = self.now_fn() if self.now_fn else now_utc      # gaps add up, and the PC may have slept in one
+            at = now.astimezone(ZoneInfo(s.timezone))
+            if at.date() != local.date() or not (s.send_start <= at.time() < s.send_end):
+                report.aborted = "Stopped because the sending hours ended. The rest wait until they start again."
+                report.waiting += len(batch) - index
+                break
+
             item = planned.due
             row = self.store.claim(self.store.ledger_id(item.who), item.rule.id, item.period_key,
-                                   item.due_date, day, now_utc)
+                                   item.due_date, day, now)
             if row is None:
                 continue                       # lost a race: someone already claimed it
             try:
@@ -350,7 +359,7 @@ class Runner:
             except Exception:                  # unknown outcome: never assume it failed
                 log.exception("Something unexpected happened while sending a message")
                 result = SendResult(Outcome.UNCERTAIN, "Something unexpected happened while sending. Check the chat.")
-            self.store.finish(row, result.outcome.value, result.detail, now_utc)
+            self.store.finish(row, result.outcome.value, result.detail, now)
             log.info("%s: '%s' to customer %s (%s).%s", _OUTCOME_WORDS[result.outcome], item.rule.name,
                      item.customer.id, mask_phone(item.customer.phone),
                      f" {result.detail}" if result.outcome is not Outcome.SENT and result.detail else "")

@@ -76,7 +76,8 @@ class Worker(threading.Thread):
             self.store.prune(RETENTION_DAYS, now)
             self._backup()
             self.sender = self.sender_factory()
-            self.runner = Runner(self.store, self.sender, self.net_time, first_day_approval=self.first_day_approval)
+            self.runner = Runner(self.store, self.sender, self.net_time, first_day_approval=self.first_day_approval,
+                                 now_fn=self.now_fn)
             log.info("FollowUp Desk started.")
             if interrupted:
                 log.warning("%s message(s) were being sent when the app last closed. They are marked "

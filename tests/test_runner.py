@@ -1,5 +1,5 @@
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from followup_desk.runner import BREAKER, MAX_ATTEMPTS, Runner
 from followup_desk.sender import FakeSender, Outcome, SendResult
@@ -130,7 +130,6 @@ def test_outside_sending_hours_nothing_is_sent_and_nothing_is_lost(demo_xlsx, ma
     sender = FakeSender()
     runner, _ = make_runner(sender)
     book = with_settings(load_book(demo_xlsx), batch_size=50)
-    from datetime import time
     book = with_settings(book, send_start=time(10, 0), send_end=time(18, 0))
     night = datetime(2026, 10, 14, 15, 0, tzinfo=timezone.utc)     # 23:00 KL
     runner = Runner(runner.store, sender, net_time=lambda: night, sleep=runner.sleep, rng=runner.rng)
@@ -266,3 +265,26 @@ def test_fatal_data_problem_stops_the_cycle_cleanly(tmp_path, make_runner):
     runner, _ = make_runner()
     report = runner.cycle(load_book(tmp_path / "missing.xlsx"), NOW)
     assert report.blocked.startswith("Fix the data file first")
+
+
+def round_with_times(demo_xlsx, make_runner, *times):
+    """One round of up to 5 messages where the clock reads `times`, one per message."""
+    sender = FakeSender()
+    runner, store = make_runner(sender)
+    runner.now_fn = iter(times).__next__
+    book = with_settings(load_book(demo_xlsx), send_start=time(9), send_end=time(22))      # the demo sends round the clock
+    return runner.cycle(book, NOW), sender, store
+
+
+def test_a_round_stops_at_closing_time(demo_xlsx, make_runner):
+    """R29b: the hours were checked only when the round started, so the last messages went out after closing."""
+    closing = NOW.replace(hour=14)                                       # 22:00 in Kuala Lumpur
+    report, sender, store = round_with_times(demo_xlsx, make_runner, NOW, closing - timedelta(seconds=1), closing)
+    assert report.sent == len(sender.sent) == 2 and "sending hours" in report.aborted
+    assert report.waiting == 4 and len(store.recent(50)) == 2            # the rest are not claimed, so they go out later
+
+
+def test_a_round_interrupted_by_sleep_does_not_carry_on_the_next_day(demo_xlsx, make_runner):
+    """R29b: the PC slept overnight in a gap; it is inside sending hours again, but the plan is yesterday's."""
+    report, sender, _ = round_with_times(demo_xlsx, make_runner, NOW, NOW + timedelta(days=1))
+    assert report.sent == len(sender.sent) == 1 and report.aborted
