@@ -22,7 +22,7 @@ from .clock import check_clock
 from .domain import Due, DueState, Kind, MissingValue, When, evaluate, evaluate_scheduled, mask_phone, render
 from .sender import Outcome, SendResult, Sender
 from .store import Store
-from .workbook import Book, normalize_phone
+from .workbook import Book, malaysian_landline, normalize_phone
 
 log = logging.getLogger("followup")
 
@@ -372,6 +372,8 @@ class Runner:
                     report.failed += 1
                 else:
                     report.uncertain += 1
+                if result.outcome is Outcome.FAILED and malaysian_landline(item.customer.phone):
+                    continue                   # says nothing about WhatsApp itself, so it neither counts nor resets
                 consecutive += 1
                 if consecutive >= BREAKER:
                     report.aborted = (f"Stopped after {BREAKER} problems in a row. "

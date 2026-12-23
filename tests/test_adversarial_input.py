@@ -200,6 +200,15 @@ def test_merged_name_cell_never_messages_the_rows_below_it(tmp_path, make_runner
     assert len(sent(tmp_path, make_runner, book)) == 1
 
 
+@pytest.mark.parametrize("phone, landline", [
+    ("03-1234 5678", True), ("082-123 456", True), ("+60 4-123 4567", True),
+    ("012-3456789", False), ("011-1234 5678", False), ("+65 6123 4567", False)])
+def test_a_landline_is_kept_but_listed(tmp_path, phone, landline):
+    """J1: a landline can have WhatsApp Business, so it is tried, and the shop is told it will probably fail."""
+    book = book_of(tmp_path, [row(phone=phone)])
+    assert len(book.customers) == 1 and any("landline" in t for t in texts(book, "warning")) is landline
+
+
 PLAIN = ["DOC", "NAME", "CONTACT NO"]
 
 

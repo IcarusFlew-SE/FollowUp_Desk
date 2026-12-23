@@ -238,6 +238,11 @@ def malaysian_mobile_length_wrong(phone: str) -> bool:
     return len(phone) != (12 if phone.startswith("6011") else 11)
 
 
+def malaysian_landline(phone: str) -> bool:
+    """True for 03-, 04-, 082-... numbers: every Malaysian mobile starts with 01. Few landlines have WhatsApp."""
+    return phone.startswith("60") and not phone.startswith("601")
+
+
 def table(rows: list[list[Any]]) -> tuple[list[str], list[tuple[int, dict[str, Any]]]]:
     """(headers, [(excel_row_number, {header: value})]) with blank rows removed."""
     if not rows:
@@ -772,6 +777,9 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
         countries[COUNTRIES.get(country_of(phone) or "", ("other countries",))[0]] += 1
         if note:
             issues.append(Issue("warning", where, f"CONTACT NO {mask_phone(phone)} {note}"))
+        if malaysian_landline(phone):
+            issues.append(Issue("warning", where, f"Type a mobile number if there is one: {mask_phone(phone)} looks like a "
+                                                  "landline, so WhatsApp will probably not reach it"))
         if re.fullmatch(r"[\d.\s]+", name):
             issues.append(Issue("warning", where, f"NAME looks like a number ('{name}'); it is used as written"))
 
