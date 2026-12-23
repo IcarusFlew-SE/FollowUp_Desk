@@ -78,23 +78,42 @@ under-18s and 1 check-up after an 18th birthday are gone; 178 kids' check-ups ar
 **To confirm**
 - [ ] The owner approves the kids' wording for a teenager or a parent (step 5)
 
-## 3. Also open (Dev)
+## 3. Risks, decisions and open work (reviewed 22 Dec)
 
-Medium (register [IMPLEMENTATION_PLAN](IMPLEMENTATION_PLAN.md) section 4): R8 CI on Python 3.11, R14 hashed dependencies.
+No code is required before the pilot. Do the real test send first: its result could change the sending code.
 
-## 4. Must discuss (owner decides; then Dev)
+**Biggest risks**
 
-- [ ] **Promotions:** only to a chosen `customer_ids` list, never to All (ban risk)
-- [ ] **J1, J3, J5-J7** developer actions for the judgement calls ([EVALUATION](EVALUATION.md) section 3); go-ahead on R14
+| Risk | What closes it |
+|---|---|
+| Real WhatsApp sending never tested | "Send me a test" on the shop PC; if it fails, everything else waits |
+| WhatsApp can block the number (unofficial method) | Owner accepted it (C8); get it in writing, use a separate number if possible |
+| Oct-Dec collections missing: almost no 14-day follow-ups due | Owner enters them before go-live |
+| STOP replies are handled by hand | Staff add the number to the Opt-out sheet the same day |
+| PC off longer than 10 days (1st follow-up) or 14 (the others) | Messages go to Missed; the daily summary shows the PC was off |
 
-## 5. Nice to have (only when asked)
+**Decisions (owner; none answered yet)**
 
-- [ ] E4 Data check grouped by fix · E7 weekly "back up today" banner · E8/R4 lock file instead of port ·
-      E9 CI + ruff · E10 official Cloud API sender (only if the number is banned)
-- [ ] R5 require `start_date` · R6 settings beat columns in placeholders · R9 split `workbook.py` · R15 scrub
-      `technical.log` · R16 re-key a legacy ledger
-- [ ] Match POS names on `cname` (Chinese name) as well as `ename`
-- [ ] Accept .csv POS exports directly (today: Save As .xlsx; .xls and .xlsx are read directly)
+| # | Question | Advice |
+|---|---|---|
+| D1 | Name, phone or DOC corrected after a send can repeat the message once (W2/W3). Accept? | Accept for the pilot; correct typos the same day |
+| D2 | Are the 5 names on two numbers, with no birth date to prove it, one customer each? | Owner checks once; if not, make the names different |
+| D3 | Kids' wording: parent, teenager or both? | Wording that suits both |
+| D4 | Does the paper consent cover birthday messages, and messages about under-18s? | Confirm before turning birthdays On |
+| D5 | Promotions | Small chosen `customer_ids` list only, never All (ban risk) |
+
+**Dev: small fixes before full go-live (not started, awaiting go-ahead)**
+- [ ] R29a False "Sent": typing box disappears mid-send -> must become CHECK THE CHAT (`sender.py`)
+- [ ] J1 Landlines: warn, and do not count their failures toward the 3-in-a-row stop (0 in the file today)
+- [ ] J3 Skip hidden sheets in the customer file and say which sheets were read (0 hidden today)
+- [ ] R29b Stop a round at closing time and midnight, not a few minutes after
+
+**Can wait**
+- After go-live: step 7 above (out-of-date file warning first)
+- Nice to have: E4 Data check grouped by fix, E7 weekly backup reminder, J5 duplicate settings, J6 negative offsets, J7 very long messages
+- Upkeep: R8/E9 CI on Python 3.11, R14 hashed dependencies; low: R4/E8, R5, R6, R9, R15, R16, rest of R29
+- Ideas: match POS names on `cname` too; read .csv POS exports
+- Only if the number is blocked: E10 official Cloud API
 
 ## Decision: same name on two numbers (owner, 22 Dec, built)
 
