@@ -20,7 +20,7 @@ from openpyxl import Workbook
 
 from .config import data_dir
 from .controller import Controller, Snapshot
-from .domain import mask_phone
+from .domain import Kind, When, mask_phone
 from .runner import shop_phone
 from .template import build_settings_workbook, build_workbook
 from .workbook import is_shop_log, settings_file_for
@@ -31,9 +31,9 @@ MUTED = "#5f6368"
 STRIPE = "#f4f6f8"
 STATUS_TEXT = {"sent": "Sent", "failed": "Failed", "uncertain": "CHECK THE CHAT", "pending": "Sending..."}
 FONT = "Segoe UI"
-SETTINGS_SHEETS = ("messages", "rules", "scheduled", "settings", "opt-out")    # problems fixed in the settings file
+SETTINGS_SHEETS = ("messages", "rules", "scheduled", "settings", "advanced", "opt-out")    # problems fixed in the settings file
 # Data check levels in plain words (the codes stay internal for sorting and counting)
-LEVEL_TEXT = {"ERROR": "Fix", "WARNING": "Check", "INFO": "Note", "SUMMARY": "Summary", "OK": "OK"}
+LEVEL_TEXT = {"ERROR": "Must fix", "WARNING": "Please check", "INFO": "Notes", "SUMMARY": "Summary", "OK": "OK"}
 STATUS_TAG = {"Failed": "failed", "CHECK THE CHAT": "check"}     # only lines that need a look stand out
 DATE_FORMATS = ("%a %d %b %Y", "%d %b %Y %H:%M")    # how dates are shown; also how a date column is sorted
 _SCALE = 1.0                                         # screen pixels per design pixel (set once the window exists)
@@ -201,10 +201,10 @@ class App:
         check_frame = ttk.Frame(self.tabs)
         top = ttk.Frame(check_frame)
         top.pack(fill="x", pady=4)
-        ttk.Label(top, text="Fix the red lines in the file named under 'Fix it in', save it, then press F5.").pack(side="left")
+        ttk.Label(top, text="Red lines: correct them in the file under 'Fix it in', save it, then press F5.").pack(side="left")
         ttk.Button(top, text="Open Customer File", command=self.on_open_file).pack(side="right", padx=4)
         ttk.Button(top, text="Open Settings File", command=self.on_open_settings).pack(side="right", padx=4)
-        frame, self.t_check = _tree(check_frame, [("level", "Action", 80), ("fix", "Fix it in", 120),
+        frame, self.t_check = _tree(check_frame, [("level", "Action", 105), ("fix", "Fix it in", 120),
                                                   ("where", "Where", 250), ("text", "Problem", 480)])
         frame.pack(fill="both", expand=True)
         self._add_tab("check", check_frame, "Data check")
@@ -393,8 +393,8 @@ class App:
                 snap = self.c.snapshot
                 phone = shop_phone(snap.book) if snap and snap.book and snap.book.ok else None
                 if phone is None:
-                    messagebox.showinfo("Send me a test", "Type the shop's own WhatsApp number in the Settings "
-                                                          "sheet (setting shop_phone), save, press F5, then try again.",
+                    messagebox.showinfo("Send me a test", "Type the owner's WhatsApp number on the Settings "
+                                                          "sheet (shop_phone), save, press F5, then try again.",
                                         parent=win)
                     return
                 if messagebox.askyesno("Send me a test", f"Send this message as a test to {mask_phone(phone)}?\n\n"
@@ -431,7 +431,8 @@ class App:
                                 "check the messages, then save.")
             if messagebox.askyesno("Birthday messages",
                                    "Do you also have a customer list exported from your sales (POS) system, with IC "
-                                   "numbers or dates of birth?\n\nYes: pick it now, for birthday messages.   "
+                                   "numbers or dates of birth?\n\nYes: pick it now. It is used for birthday messages and to tell adults (18 or "
+                                   "over) from children.   "
                                    "No: skip (you can link it later under More)."):
                 self.link_details()
         self.c.set_workbook(path)
@@ -453,7 +454,8 @@ class App:
         if not self.c.cfg.details_file:
             messagebox.showinfo("Customer details file", "No customer details file is linked in the app.")
         elif messagebox.askyesno("Customer details file",
-                                 f"Stop using this file for birthday messages?\n\n{self.c.cfg.details_file}"):
+                                 "Stop using this file? Birthday messages stop, and only ITEM TYPE then decides who is a "
+                                 f"child: under-18s not marked KID get the adult messages.\n\n{self.c.cfg.details_file}"):
             self.c.set_details_file("")
 
     def on_close(self) -> None:
@@ -578,8 +580,9 @@ class App:
         self._update_resolve_buttons()
 
     def _draw_tables(self, snap: Snapshot) -> None:
-        def who(c) -> str:
-            if c.kind.value != "child":
+        def who(due) -> str:
+            c = due.customer
+            if c.kind_on(due.due_date) is not Kind.CHILD:
                 return c.name
             return f"{c.name}  (child, to {c.guardian})" if c.guardian else f"{c.name}  (child)"
 
@@ -587,7 +590,7 @@ class App:
             rows = []
             for i, p in enumerate(items):
                 text = p.text or ""
-                shown = (who(p.due.customer), p.due.rule.name, day_of(p), text.replace("\n", " ")[:140])
+                shown = (who(p.due), p.due.rule.name, day_of(p), text.replace("\n", " ")[:140])
                 rows.append((str(i), shown, (f"{p.due.rule.name}: {p.due.customer.name}", text)))
             return rows
 
@@ -612,7 +615,7 @@ class App:
         rows = []
         for i, (day, p) in enumerate(coming):
             text = p.text or ""
-            rows.append((str(i), (f"{day:%a %d %b %Y}", who(p.due.customer), p.due.rule.name,
+            rows.append((str(i), (f"{day:%a %d %b %Y}", who(p.due), p.due.rule.name,
                                   text.replace("\n", " ")[:140]),
                          (f"{p.due.rule.name}: {p.due.customer.name} on {day:%d %b %Y}", text)))
         self._fill(self.t_coming, "coming", rows, "Nothing is due in the next 14 days.")
@@ -621,7 +624,9 @@ class App:
         if per_day:
             busiest, most = max(per_day.items(), key=lambda kv: (kv[1], -kv[0].toordinal()))
             self.coming_note.config(text=f"Next 14 days: {len(coming)} message(s). Busiest day: {busiest:%a %d %b} "
-                                         f"with {most} (daily limit {limit}). Messages over the limit go out the next day.")
+                                         f"with {most} (daily limit {limit}). Messages over the limit go out the next day."
+                                         + (" Birthday messages are listed on the 1st and spread over the month."
+                                            if any(p.due.rule.when is When.BIRTH_MONTH for _, p in coming) else ""))
         else:
             self.coming_note.config(text="Next 14 days: nothing is due.")
 
@@ -647,25 +652,30 @@ class App:
             issues += [(f"i{n}", (i.level.upper(), fix_label(i.where), i.where, i.text))
                        for n, i in enumerate(snap.book.issues)]
         if plan:
-            issues += [(f"p{n}", ("ERROR", fix_problem(p.problem or ""), f"{who(p.due.customer)} / {p.due.rule.name}",
+            issues += [(f"p{n}", ("ERROR", fix_problem(p.problem or ""), f"{who(p.due)} / {p.due.rule.name}",
                                   p.problem or ""))
                        for n, p in enumerate(plan.problems)]
-            issues += [(f"g{n}", ("ERROR", "Customer file", f"{who(d.customer)} / {d.rule.name}",
+            issues += [(f"g{n}", ("ERROR", "Customer file", f"{who(d)} / {d.rule.name}",
                                   "Failed several times; the app has given up. Check the number."))
                        for n, d in enumerate(plan.gave_up)]
         order = {"ERROR": 0, "WARNING": 1, "INFO": 2}
         # most important first; the settings file (which the shop edits in one place) before the customer file
         issues.sort(key=lambda item: (order.get(item[1][0], 3), item[1][1] != "Settings file"))
-        shown, hidden = issues[:500], len(issues) - 500       # keep the table quick; counts use every line
-        kids = sum(1 for c in snap.book.customers if c.kind.value == "child") if snap.book else 0
+        notes = [values for _, values in issues if values[0] == "INFO"]      # nothing to do: folded into one line
+        todo = [line for line in issues if line[1][0] != "INFO"]
+        shown, hidden = todo[:500], len(todo) - 500           # keep the table quick; counts use every line
+        kids = sum(1 for c in snap.book.customers if c.kind_on(snap.plan.today) is Kind.CHILD) if snap.book and snap.plan else 0
         if snap.book and snap.book.ok:
             shown.insert(0, ("summary", ("SUMMARY", "", "", check_summary(len(snap.book.customers), issues, kids))))
         if hidden > 0:
-            shown.append(("more", ("INFO", "", "", f"{hidden:,} more notes are not shown here.")))
-        if not issues and not snap.error:
+            shown.append(("more", ("INFO", "", "", f"{hidden:,} more lines are not shown here.")))
+        if not todo and not snap.error:
             shown.append(("ok", ("OK", "", "", "No problems found in the customer file.")))
-        self._fill(self.t_check, "check", [(iid, values, (values[2] or "Data check", values[3]))
-                                           for iid, values in shown], "No problems found.")
+        lines = [(iid, values, (values[2] or "Data check", values[3])) for iid, values in shown]
+        if notes:
+            lines.append(("notes", ("INFO", "", "", f"{len(notes)} notes, nothing to do. Double-click to read them."),
+                          ("Notes", "\n\n".join(f"{v[2]}\n{v[3]}" for v in notes))))
+        self._fill(self.t_check, "check", lines, "No problems found.")
         needs = sum(1 for _, v in issues if v[0] in ("ERROR", "WARNING"))
         self._set_tab("due", str(len(due)) if due else "")
         if snap.needs_approval and due:
@@ -675,7 +685,9 @@ class App:
         else:
             self.b_approve.pack_forget()
             self.due_note.config(text="These go out by themselves during sending hours while the app is ON. "
-                                      "Nothing to do here.")
+                                      "Nothing to do here."
+                                      + (f" {len(plan.later)} more birthday message(s) are spread over the rest of this month."
+                                         if plan and plan.later else ""))
         self._set_tab("coming", str(len(coming)) if coming else "")
         self._set_tab("missed", str(len(missed)) if missed else "")
         self.b_send_missed.config(state="normal" if missed else "disabled")
@@ -690,14 +702,12 @@ def _fix_in(where: str) -> str:
 
 def check_summary(rows_read: int, issues: list[tuple[str, tuple]], children: int = 0) -> str:
     """One plain line at the top of Data check, so a long list reads as 'mostly fine, a few to fix'."""
-    counts = {level: sum(1 for _, values in issues if values[0] == level) for level in ("ERROR", "WARNING", "INFO")}
+    counts = {level: sum(1 for _, values in issues if values[0] == level) for level in ("ERROR", "WARNING")}
     parts = [f"{rows_read:,} customer rows read" + ((f" ({children:,} {'child' if children == 1 else 'children'})" if children else ""))]
     if counts["ERROR"]:
-        parts.append(f"{counts['ERROR']} to fix")
+        parts.append(f"{counts['ERROR']} must be fixed")
     if counts["WARNING"]:
-        parts.append(f"{counts['WARNING']} to double-check")
-    if counts["INFO"]:
-        parts.append(f"{counts['INFO']} notes, no action needed")
+        parts.append(f"{counts['WARNING']} to check")
     if len(parts) == 1:
         parts.append("no problems found")
     return parts[0] + ": " + ", ".join(parts[1:]) + "."

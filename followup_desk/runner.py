@@ -7,6 +7,8 @@ Order of the safeguards inside `cycle` (each one stops the cycle before anything
 """
 from __future__ import annotations
 
+import calendar
+import json
 import logging
 import random
 from collections import Counter
@@ -17,7 +19,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from .clock import check_clock
-from .domain import Due, DueState, MissingValue, evaluate, evaluate_scheduled, mask_phone, render
+from .domain import Due, DueState, Kind, MissingValue, When, evaluate, evaluate_scheduled, mask_phone, render
 from .sender import Outcome, SendResult, Sender
 from .store import Store
 from .workbook import Book, normalize_phone
@@ -28,6 +30,16 @@ _OUTCOME_WORDS = {Outcome.SENT: "Sent", Outcome.FAILED: "NOT sent",
                   Outcome.UNCERTAIN: "CHECK THE CHAT, not sure it was sent"}
 MAX_ATTEMPTS = 3  # a message that failed this many times is given up on (and shown to the client)
 BREAKER = 3        # consecutive failures that stop a cycle
+MONTH_MIN = 5      # birthday-month messages are spread over the days left, but at least this many a day
+
+
+def _order(item: Due) -> tuple:
+    """Follow-ups first, then birthdays (earliest in the month first), then broadcasts: neither may push a follow-up
+    into Missed."""
+    month = item.rule.when is When.BIRTH_MONTH
+    rank = 2 if item.rule.id.startswith("sched_") else 1 if month else 0
+    day = item.customer.dates[item.rule.date_column].day if month else 0
+    return rank, item.due_date, day, item.customer.id, item.rule.id
 
 
 @dataclass(frozen=True, eq=False)
@@ -44,6 +56,7 @@ class Plan:
     missed: list[Planned] = field(default_factory=list)    # window passed; client decides
     problems: list[Planned] = field(default_factory=list)  # cannot be built (e.g. empty field)
     gave_up: list[Due] = field(default_factory=list)       # failed MAX_ATTEMPTS times
+    later: list[Planned] = field(default_factory=list)     # birthday-month messages kept for later this month
 
 
 @dataclass
@@ -123,13 +136,12 @@ class Runner:
         items = (evaluate(book.customers, book.rules, today, start, s.missed_visible_days)
                  + evaluate_scheduled(book.customers, book.scheduled, local, start, s.missed_visible_days))
         seen: set[tuple[str, str, str]] = set()
-        # follow-ups first: a big scheduled broadcast must never push a follow-up into Missed
-        for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.due_date, d.customer.id, d.rule.id)):
+        for item in sorted(items, key=_order):
             ledger = self.store.ledger_id(item.who)
-            key = (ledger, item.rule.ledger_series, item.period_key)
-            if key in blocked or key in seen:
+            keys = self._keys(item)
+            if keys & blocked or keys & seen:
                 continue                       # already sent / in flight / needs checking, or the
-            seen.add(key)                      # same person on another row (e.g. repeated order rows)
+            seen |= keys                       # same person on another row (e.g. repeated order rows)
             if failures[(ledger, item.rule.id, item.period_key)] >= MAX_ATTEMPTS:
                 plan.gave_up.append(item)
                 continue
@@ -140,15 +152,53 @@ class Runner:
                 plan.due.append(planned)
             else:
                 plan.missed.append(planned)
+        self._spread_months(plan)
         return plan
+
+    def _keys(self, item: Due) -> set[tuple[str, str, str]]:
+        return {(self.store.ledger_id(k), item.rule.ledger_series, item.period_key) for k in item.known_as}
+
+    def _spread_months(self, plan: Plan) -> None:
+        """Keep only today's share of the birthday-month messages; the rest wait in `plan.later`."""
+        today = plan.today
+        days_left = calendar.monthrange(today.year, today.month)[1] - today.day + 1
+        for rule_id in {p.due.rule.id for p in plan.due if p.due.rule.when is When.BIRTH_MONTH}:
+            mine = [p for p in plan.due if p.due.rule.id == rule_id]
+            done = self.store.count_claims(today.isoformat(), rule_id)
+            share = max(MONTH_MIN, -(-(len(mine) + done) // days_left))
+            wait = mine[max(0, share - done):]
+            plan.later += wait
+            plan.due = [p for p in plan.due if p not in wait]
 
     def _blocked(self, book: Book) -> tuple[set[tuple[str, str, str]], Counter]:
         """Ledger keys that count as already sent, in flight or needing a check, and the failure counts.
         The ledger holds one row per (customer, rule id, period). A message counts as already sent when ANY rule
         of its series was sent (even a switched-off one), e.g. the adult wording before ITEM TYPE became KID."""
         blocked_rows, failures = self.store.state()
-        series_of = {**book.series, **{r.id: r.ledger_series for r in book.rules}}
-        return {(c, series_of.get(r, r), p) for c, r, p in blocked_rows}, failures
+        now, before = self._series(book), self._saved_series()     # both: a deleted or edited Rules row still counts
+        return {(c, s, p) for c, r, p in blocked_rows for s in (now.get(r, before.get(r, r)), before.get(r, r))}, failures
+
+    @staticmethod
+    def _series(book: Book) -> dict[str, str]:
+        return {**book.series, **{r.id: r.ledger_series for r in book.rules}}
+
+    def _saved_series(self) -> dict[str, str]:
+        return json.loads(self.store.meta("rule_series") or "{}")
+
+    def _renamed_rule(self, book: Book) -> str | None:
+        """A rule id that has sent messages is gone from the Rules sheet while a new id is there: probably a rename, and
+        the new id would send them all again. None = fine, and the series of every rule is kept for the history."""
+        now, before = self._series(book), self._saved_series()
+        used = {r for _, r, _ in self.store.state()[0] if not r.startswith("sched_")}
+        gone = sorted(r for r in used - now.keys() if before.get(r, r) not in now.values())
+        new = sorted({r.id for r in book.rules} - used - before.keys())
+        if gone and new:
+            return (f"The Rules sheet has a new rule ({', '.join(new).upper()}) but no longer has {', '.join(gone).upper()}, "
+                    "which already sent messages. Customers could get them twice, so nothing is sent. Ask support to "
+                    "put the old id back (with Enabled on No if it is not needed).")
+        if {**now, **before} != before:
+            self.store.set_meta("rule_series", json.dumps({**now, **before}))
+        return None
 
     def upcoming(self, book: Book, now_utc: datetime, days: int = 14) -> list[tuple[date, Planned]]:
         """What becomes due on each of the next `days` days (read-only; nothing already sent is listed)."""
@@ -166,11 +216,11 @@ class Runner:
             items += [d for d in evaluate_scheduled(book.customers, book.scheduled,
                                                     datetime.combine(day, time(23, 59), zone), start, 0)
                       if d.due_date == day]
-            for item in sorted(items, key=lambda d: (d.rule.id.startswith("sched_"), d.customer.id, d.rule.id)):
-                key = (self.store.ledger_id(item.who), item.rule.ledger_series, item.period_key)
-                if key in blocked or key in seen:
+            for item in sorted(items, key=_order):
+                keys = self._keys(item)
+                if keys & blocked or keys & seen:
                     continue
-                seen.add(key)
+                seen |= keys
                 planned = self._build(book, item)
                 if not planned.problem:
                     out.append((day, planned))
@@ -179,6 +229,8 @@ class Runner:
     @staticmethod
     def _build(book: Book, item: Due) -> Planned:
         values = {**book.settings.extra, **item.customer.text}  # type: ignore[union-attr]
+        if item.customer.born and item.customer.kind_on(item.due_date) is Kind.CHILD:
+            values["title"] = ""               # Mr./Ms. is for adults only
         try:
             titled = not is_no(values.get("title_names", "yes"))
             return Planned(item, render(book.messages[item.rule.message], values, titled), None)
@@ -253,6 +305,10 @@ class Runner:
         # would otherwise fill the batch and the click would send none of what it offered.
         targets = (plan.missed + plan.due) if include_missed else plan.due
         if not targets:
+            return report
+
+        report.blocked = self._renamed_rule(book)
+        if report.blocked:
             return report
 
         if self.approval_needed(book, now_utc):

@@ -41,6 +41,24 @@ CREATE INDEX ix_sends_day ON sends (day);
 """
 
 
+class HistoryMissing(RuntimeError):
+    """state.db is gone but its daily copies are there: a fresh history would send recent messages again."""
+
+    def __init__(self, newest: Path):
+        super().__init__(f"state.db is missing; newest copy: {newest.name}")
+        self.newest = newest
+
+
+def check_history(path: Path | str) -> None:
+    """Call before opening the real send history: SQLite would silently create an empty one."""
+    path = Path(path)
+    if path.exists() and path.stat().st_size:
+        return
+    copies = sorted((path.parent / "backup").glob("state-*.db"))     # ISO dates in the names: the last is the newest
+    if copies:
+        raise HistoryMissing(copies[-1])
+
+
 def _ts(now: datetime) -> str:
     return now.isoformat(timespec="seconds")
 
@@ -146,10 +164,11 @@ class Store:
                 failures[key] += 1
         return blocked, failures
 
-    def count_claims(self, day: str) -> int:
+    def count_claims(self, day: str, rule_id: str | None = None) -> int:
+        """Messages claimed on `day`, of one rule or (default) of all."""
         marks = ",".join("?" * len(BLOCKING))
-        return self.conn.execute(f"SELECT COUNT(*) FROM sends WHERE day=? AND status IN ({marks})",
-                                 (day, *BLOCKING)).fetchone()[0]
+        return self.conn.execute(f"SELECT COUNT(*) FROM sends WHERE day=? AND status IN ({marks}) "
+                                 "AND (? IS NULL OR rule_id=?)", (day, *BLOCKING, rule_id, rule_id)).fetchone()[0]
 
     # -- recovery & manual resolution --------------------------------------------------------
     def recover_pending(self, now: datetime) -> int:

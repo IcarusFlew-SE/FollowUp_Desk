@@ -2,7 +2,7 @@
 
 Desktop app for a small optical shop: reads customers from the shop's Excel file and automatically sends the shop's
 pre-typed WhatsApp messages, each at most once per customer. Adults get two follow-ups (DOC + 14 and + 270 days),
-children six check-ups every 6 months for 3 years; adults are greeted Mr./Ms. from GENDER.
+children six check-ups every 6 months for 3 years; adults (18 or over) are greeted Mr./Ms. from GENDER.
 The shop's file (`FOLLOW UP.xlsx`: DOC, NAME, CONTACT NO, ...) is read as it is and never modified.
 
 ## Documents (`docs/`)
@@ -11,9 +11,9 @@ The shop's file (`FOLLOW UP.xlsx`: DOC, NAME, CONTACT NO, ...) is read as it is 
 |---|---|---|
 | `GUIDE.md` | Owner, staff, installer | Setup, daily use, messages, settings, troubleshooting, go-live checklist |
 | `MAINTAINER.md` | Developer | Code map, support commands, known risks, replay recipe |
-| `DESIGN.md` | Developer, owner | Why it works this way: sending route and its risk, rules the code never breaks, failure handling, privacy |
+| `DESIGN.md` | Developer, owner | Objectives and why it works this way: sending route and its risk, rules the code never breaks, failure handling, privacy |
 | `EVALUATION.md` | Everyone | Readiness verdict and test evidence |
-| `CHECKLIST.md` | Developer, owner | Everything open in one checklist: blockers, must implement, must discuss, nice to have |
+| `CHECKLIST.md` | Developer, owner | **Start here:** next actions in order, the 18 rule, and everything else open |
 | `IMPLEMENTATION_PLAN.md` | Developer, owner | Pilot steps, open items, enhancements backlog, open questions |
 | `SYSTEM_REVIEW.md` | Developer, owner | Evaluation from architecture to UI and daily workflow, with questions for review |
 
@@ -32,7 +32,7 @@ Step by step: `docs/GUIDE.md` section 4.
 ## Developer commands
 
     venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
-    venv\Scripts\python.exe -m pytest                                   # full suite, ~11 min
+    venv\Scripts\python.exe docs/verification/run_tests.py              # full suite, ~3-6 min
     venv\Scripts\python.exe -m followup_desk --check "FOLLOW UP.xlsx" [--date 2026-12-25]   # never sends; prints personal data
     venv\Scripts\python.exe -m followup_desk --demo
     venv\Scripts\python.exe -m followup_desk.template --for "FOLLOW UP.xlsx"   # companion settings file

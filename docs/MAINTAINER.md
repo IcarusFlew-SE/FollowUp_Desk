@@ -15,7 +15,7 @@ Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.
 | `Remove FollowUp Desk.bat` | Removes shortcuts; asks before deleting `%LOCALAPPDATA%\FollowUpDesk` |
 | `requirements.txt` | 4 pinned packages: `openpyxl`, `playwright`, `tzdata`, `xlrd` (old .xls POS export only; after an update that adds a package, re-run `install.bat`) |
 | `requirements-dev.txt`, `pytest.ini`, `tests/` | Automated tests (developers only) |
-| `docs/verification/` | Reproducible check scripts (data, GUI, Edge, shortcuts) |
+| `docs/verification/` | `run_tests.py` (whole suite in parallel), `replay.py` (before/after hashes); data, GUI, Edge, shortcuts |
 
 **Code, `followup_desk/`** (function names are stable; search for them)
 
@@ -23,7 +23,7 @@ Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.
 |---|---|---|
 | `__main__.py` | Starts app, demo or `--check`; blocks a second copy (port 47653) | `main`, `check` |
 | `config.py` | Chosen file, ON/OFF, the two logs | `AppConfig`, `data_dir` |
-| `workbook.py` | Reads and checks both Excel files, phones, dedup | `load_book`, `_parse_log_rows`, `read_phone`, `_merge_name_typos`, `_read_details`, `_attach_birthdays` |
+| `workbook.py` | Reads and checks both Excel files, phones, dedup | `load_book`, `_parse_log_rows`, `read_phone`, `_merge_name_typos`, `_use_latest_number`, `_read_details`, `_attach_birthdays` |
 | `domain.py` | Pure rules: who is due and when; fills in messages | `evaluate`, `typed_due`, `render` |
 | `runner.py` | One sending round, safety checks in fixed order | `Runner.plan`, `Runner.cycle`, `send_summary` |
 | `store.py` | Send ledger; once-only guarantee | `claim`, `finish`, `recover_pending`, `resolve` |
@@ -50,14 +50,14 @@ Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.
 venv\Scripts\python.exe -m followup_desk --check "C:\path\FOLLOW UP.xlsx"                     # issues; never sends
 venv\Scripts\python.exe -m followup_desk --check "C:\path\FOLLOW UP.xlsx" --date 2027-03-01   # what is due that day
 venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-venv\Scripts\python.exe -m pytest                                                               # full suite, ~11 min
+venv\Scripts\python.exe docs/verification/run_tests.py                                          # full suite, ~3-6 min
 ```
 
 `--check` prints names and message text: read it locally, never paste it anywhere.
 For GUI runs set `LOCALAPPDATA` to a scratch folder so the real saved settings stay untouched.
 
-**Regression replay** (any change to rules, identity, ledger or parsing): run `--check` for a few dates before and after,
-compare SHA-256 of the DUE / MISSED / PROBLEM lines. Counts and hashes only; nothing personal leaves the PC.
+**Regression replay** (any change to rules, identity, ledger or parsing): run
+`docs/verification/replay.py "..\client-data"` before and after and compare the lines. Counts and hashes only; nothing personal leaves the PC.
 
 **Before each release:** full test suite, `pip-audit -r requirements.txt`, `--check` on the shop's file.
 
@@ -70,6 +70,7 @@ compare SHA-256 of the DUE / MISSED / PROBLEM lines. Counts and hashes only; not
 | App or PC down unnoticed | No daily summary on the shop's number that evening (needs `shop_phone`) | Shop opens the app; check `app.log` |
 | Port 47653 taken by another program | "Already running", but no window open | Restart the PC; long term: lock file (R4) |
 | `state.db` key missing but history present | App says it could not start; `technical.log`: "ledger key is missing" | Restore the newest `backup\state-*.db` as `state.db`. Never delete `state.db` to "fix" it: that resends everything in its window |
+| `state.db` missing but `backup\state-*.db` exists | App refuses to start and names the newest copy | Restore it and set `start_date` to tomorrow before opening the app (GUIDE, "The weekly backup"): sends made after the copy are not in it |
 | Phone/name/DOC corrected after a send | One repeat message | Accepted; staff correct typos the same day |
 
 ## 4. Changing things without code
@@ -80,15 +81,20 @@ compare SHA-256 of the DUE / MISSED / PROBLEM lines. Counts and hashes only; not
 | Change default timing | Rules sheet `offset_days` (used when that cell is empty) |
 | Change how late it may still go | Rules sheet `grace_days` |
 | Use a customer column in a message | `{heading}` in small letters, spaces as `_`, e.g. `{or_no}` |
-| Stop messaging someone | Opt-out sheet (phone number), or a `STATUS` column with `Opted-out` |
-| One-off notice | Scheduled sheet; keep it small (30-a-day limit applies) |
+| Stop messaging someone | Opt-out sheet (phone number), or a `STATUS` column with `Opted-out` / `Stop` (covers the whole person; unknown words also stop, with a warning) |
+| One-off notice | Scheduled sheet; keep it small (30-a-day limit applies; Data check warns when it cannot reach everyone in time) |
 
 Rules: adults F1 (DOC+14) and F3 (DOC+270) share series `FU1` / `FU2`; children K1-K6 (DOC+180 to +1080) have **no** series,
 so each check-up is its own message. F2 / F4 are retired but stay in the file switched off, so their history still counts.
-Birthdays: one rule B1 (audience All, Yearly on `birthday`, grace 0 = on the day only, message `birthday`, series `BDAY`; files from 13-18 Dec 2026 have B1 adults + B2 children) need an IC/DOB column or a details (POS) file: setting
+Never rename a rule id that has sent messages: `Runner._renamed_rule` stops sending (series kept in ledger meta `rule_series`).
+One customer, several identities: `Customer.people` lists every ledger key (typo spellings, earlier numbers); one sent counts for all.
+Adult or child: `Customer.kind_on(due date)`: CUSTOMER TYPE, else age (18+ = adult) from `Customer.born`, else ITEM TYPE. A linked POS file that cannot be
+used sets `age_missing` (follow-ups wait, issue `PAUSED`, banner). Never use `Customer.kind` alone to pick a message.
+Birthdays: one rule B1 (audience All, `Birth month` on `birthday`: any day that month, spread by `Runner._spread_months`, offset and grace not used, message `birthday`, series `BDAY`; `Yearly` still means on the day; files from 13-18 Dec 2026 have B1 adults + B2 children) need an IC/DOB column or a details (POS) file: setting
 `details_file` (name or full path) or the file linked in the app (`AppConfig.details_file`, `load_book(details_file=)`,
-`--check FILE --details POS.xlsx`); the setting wins. The wish is keyed on `Customer.yearly_person`
-(phone of the earliest collection + birth date) via `Due.who`.
+`--check FILE --details POS.xlsx`); the setting wins. The wish is stored under the first of
+`Customer.yearly_people` (the earliest collection's key) via `Due.who`, and one sent under any of them counts (`Due.known_as`).
 
-**Settings files made before 14 Nov 2026** lack `due_column` and K1-K6. Easiest: rename the old file, pick the customer file again
-(a fresh settings file is made), and copy the shop's wording across. Back up first.
+Settings file layout: visible sheets use plain labels; the internal names are in hidden columns (`setting`, `name`). `SHOP_SETTINGS` = Settings sheet,
+`LOG_SETTINGS` = hidden Advanced sheet, Rules column `switch` = the On/Off setting that controls the rule. Older layouts still load.
+**Older settings files:** `python -m followup_desk.template --upgrade OLD NEW` (`upgrade_settings`) carries everything over. Back up first.

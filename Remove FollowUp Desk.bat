@@ -21,8 +21,9 @@ echo  The app also keeps its own memory on this PC: what was sent (state.db), th
 echo  ON THE SHOP PC, KEEP IT: without it the app forgets who already received a message.
 echo  Delete it only when testing on your own computer, or when the app is no longer used.
 echo.
-choice /c YN /n /m "  Delete the app's memory and WhatsApp login on this PC? [Y/N] "
-if errorlevel 2 goto :kept
+set "ANSWER=keep"
+set /p "ANSWER=  To delete the app's memory and WhatsApp login, type DELETE. To keep them, just press Enter: "
+if not "%ANSWER:"=%"=="DELETE" goto :kept
 rmdir /s /q "%LOCALAPPDATA%\FollowUpDesk"
 echo           Deleted. On the phone, also remove this PC under WhatsApp, Linked devices.
 goto :done

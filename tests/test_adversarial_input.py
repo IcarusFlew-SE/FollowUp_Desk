@@ -196,7 +196,7 @@ def test_merged_name_cell_never_messages_the_rows_below_it(tmp_path, make_runner
     make_companion(path)
     book = load_book(path, TODAY)
     assert [c.name for c in book.customers] == ["FAMILY LIM"]
-    assert sum("NAME is empty" in t for t in texts(book, "error")) == 2
+    assert sum("Type the NAME" in t for t in texts(book, "error")) == 2
     assert len(sent(tmp_path, make_runner, book)) == 1
 
 

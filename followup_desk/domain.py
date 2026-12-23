@@ -5,6 +5,7 @@ which makes every date scenario reproducible in tests.
 """
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -27,6 +28,11 @@ class When(str, Enum):
     ONCE = "once"              # one message per customer, ever (e.g. first-visit follow-up)
     EVERY_TIME = "every time"  # one message per distinct date value (e.g. after each check-up)
     YEARLY = "yearly"          # one message per year on the anniversary (e.g. birthday)
+    BIRTH_MONTH = "birth month"  # one message per year, any day in the month of the date (offset and grace not used)
+
+
+ADULT_AGE = 18
+YEARLY_RULES = (When.YEARLY, When.BIRTH_MONTH)
 
 
 class DueState(str, Enum):
@@ -48,8 +54,14 @@ class Customer:
     person: str = ""              # identity for the once-only ledger; blank = use `id`.
                                   # The shop's own log has one row per collection, so several rows
                                   # can be the same person: they share this key and are messaged once.
-    yearly_person: str = ""       # identity for Yearly rules (birthdays): phone + birth date, so two spellings of
-                                  # one name get one wish a year. Blank = `key`.
+    yearly_people: tuple[str, ...] = ()   # identities for yearly rules (birthdays): the keys of all the spellings and
+                                  # numbers this person has. A wish is counted under the first; one sent under any
+                                  # of them counts, so correcting a birth date or name never repeats it. Empty = `key`.
+    people: tuple[str, ...] = ()  # every identity this customer is known under (typo spellings, earlier numbers), own key
+                                  # first: a message sent under any of them is never sent again. Empty = `key`.
+    born: date | None = None      # known birth date: the age on the due date decides adult or child, not `kind`
+    kind_typed: bool = False      # the shop typed ADULT or KID (CUSTOMER TYPE): that wins over the age
+    age_missing: bool = False     # the linked birth-date file cannot be read: adult or child is not known now
 
     @property
     def key(self) -> str:
@@ -58,6 +70,17 @@ class Customer:
     @property
     def eligible(self) -> bool:
         return self.consent and self.active and bool(self.phone)
+
+    def kind_on(self, day: date) -> Kind | None:
+        """Adult or child for a message due on `day`: 18 or over is an adult. None = not known, so neither."""
+        if self.kind_typed or self.born is None:
+            return None if self.age_missing and not self.kind_typed else self.kind
+        age = day.year - self.born.year - ((day.month, day.day) < (self.born.month, self.born.day))
+        return Kind.ADULT if age >= ADULT_AGE else Kind.CHILD
+
+    def in_audience(self, audience: "Audience", day: date) -> bool:
+        kind = self.kind_on(day)
+        return audience is Audience.ALL or (kind is not None and audience.value == kind.value)
 
 
 @dataclass(frozen=True)
@@ -116,9 +139,13 @@ class Due:
     @property
     def who(self) -> str:
         """The ledger identity this message is counted under."""
-        if self.rule.when is When.YEARLY and self.customer.yearly_person:
-            return self.customer.yearly_person
-        return self.customer.key
+        return self.known_as[0]
+
+    @property
+    def known_as(self) -> tuple[str, ...]:
+        """Every ledger identity under which this message may already have been sent."""
+        yearly = self.customer.yearly_people if self.rule.when in YEARLY_RULES else ()
+        return tuple(dict.fromkeys(yearly + self.customer.people)) or (self.customer.key,)
 
 
 # ----------------------------------------------------------------------------- rule engine
@@ -137,6 +164,8 @@ def cycle_due(rule: Rule, base: date, today: date) -> tuple[date, str] | None:
         return base + offset, "once"
     if rule.when is When.EVERY_TIME:
         return base + offset, base.isoformat()
+    if rule.when is When.BIRTH_MONTH:
+        base, offset = base.replace(day=1), timedelta(0)
     best: tuple[date, str] | None = None
     for year in (today.year - 1, today.year, today.year + 1):
         if year <= base.year:        # an anniversary is never the original date itself
@@ -151,15 +180,22 @@ def cycle_due(rule: Rule, base: date, today: date) -> tuple[date, str] | None:
 TYPED_SLACK = timedelta(days=180)  # a typed follow-up date this much later than base + offset_days is a typo
 
 
+def typed_window(base: date, offset_days: int) -> tuple[date, date]:
+    """The believable range for a typed follow-up date. The shop may move one earlier, but not to within a week of the
+    base date or a third of the normal wait: a slip such as DOC + 1 would send at once."""
+    offset = max(offset_days, 0)
+    return base + timedelta(days=min(offset, max(7, offset // 3))), base + timedelta(days=offset) + TYPED_SLACK
+
+
 def typed_due(rule: Rule, base: date, dates: Mapping[str, date]) -> date | None:
-    """The follow-up date the shop typed for this rule, if it is believable (on or after the base date and within
-    TYPED_SLACK after base + offset_days). None = use base date + offset_days. Yearly rules always use the anniversary."""
-    if not rule.due_column or rule.when is When.YEARLY:
+    """The follow-up date the shop typed for this rule, if it is believable (typed_window). None = use base date + offset_days. Yearly rules never use it."""
+    if not rule.due_column or rule.when in YEARLY_RULES:
         return None
     typed = dates.get(rule.due_column)
-    if typed is None or not base <= typed <= base + timedelta(days=max(rule.offset_days, 0)) + TYPED_SLACK:
+    if typed is None:
         return None
-    return typed
+    first, last = typed_window(base, rule.offset_days)
+    return typed if first <= typed <= last else None
 
 
 def classify(due: date, today: date, grace_days: int, missed_visible_days: int) -> DueState | None:
@@ -184,8 +220,6 @@ def evaluate(customers: Iterable[Customer], rules: Sequence[Rule], today: date,
     eligible = [c for c in customers if c.eligible]     # once, not once per rule (Coming up calls this daily x 14)
     for rule in rules:
         for c in eligible:
-            if rule.audience is not Audience.ALL and rule.audience.value != c.kind.value:
-                continue
             base = c.dates.get(rule.date_column)
             if base is None:
                 continue
@@ -194,9 +228,14 @@ def evaluate(customers: Iterable[Customer], rules: Sequence[Rule], today: date,
                 continue
             due, key = cycle
             due = typed_due(rule, base, c.dates) or due
-            if due < start_date:
+            grace = rule.grace_days
+            if rule.when is When.BIRTH_MONTH:
+                if (due.year, due.month) == (start_date.year, start_date.month):
+                    due = max(due, start_date)       # going live mid-month still covers that month
+                grace = calendar.monthrange(due.year, due.month)[1] - due.day
+            if due < start_date or not c.in_audience(rule.audience, due):
                 continue
-            state = classify(due, today, rule.grace_days, missed_visible_days)
+            state = classify(due, today, grace, missed_visible_days)
             if state is not None:
                 out.append(Due(c, rule, due, key, state))
     return out
@@ -223,7 +262,7 @@ def evaluate_scheduled(customers: Iterable[Customer], scheduled: Sequence[Schedu
         for c in customers:
             if not c.eligible:
                 continue
-            if item.audience is not Audience.ALL and item.audience.value != c.kind.value:
+            if not c.in_audience(item.audience, item.send_on):
                 continue
             if item.customer_ids and c.id not in item.customer_ids:
                 continue
@@ -274,12 +313,17 @@ _HONORIFIC = re.compile(r"(mr|mrs|ms|miss|mdm|madam|dr|prof|datuk|dato'?|datin|p
                         r"hj|hjh|haji|hajah|tan sri|tun|ir)\b\.?", re.IGNORECASE)
 
 
+# First words that are only part of a given name: 'Mr. MOHD' is nobody, so the whole name is used.
+_PART_NAMES = {"mohd", "mohamad", "mohamed", "mohammad", "mohammed", "muhamad", "muhammad", "muhammed", "muhd", "md",
+               "nur", "nor", "noor", "nurul", "siti", "abdul", "abd", "wan", "nik", "che", "syed", "sharifah"}
+
+
 def short_name(name: str) -> str:
     """First word of the name for a Mr./Ms. greeting ('TAN AH KOW' -> 'TAN'); the whole name when that word is
-    only an initial ('A. RAHMAN'), so nobody is greeted 'Mr. A.'."""
+    only an initial ('A. RAHMAN') or part of a name ('MOHD FAIZ'), so nobody is greeted 'Mr. A.' or 'Mr. MOHD'."""
     words = name.split()
     first = words[0].rstrip(",;") if words else ""
-    return first if len(first.rstrip(".")) > 1 else name
+    return first if len(first.rstrip(".")) > 1 and first.rstrip(".").lower() not in _PART_NAMES else name
 
 
 def titled_name(name: str, title: str) -> str:

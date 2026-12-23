@@ -7,6 +7,85 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-22 (f): One customer, latest number; fewer ways to send twice
+
+### Changed
+- **Same name on several numbers (owner's decision):** one customer; every message goes to the number of the latest collection, once. A STOP on any number stops all. Different known birth dates keep people apart, and nothing is joined while a linked POS file cannot be read. Data check asks to check the unproven ones.
+- The shop's settings file was moved to the new layout, Birthday messages Off (owner's decision); old file in `client-data/backup`.
+- `docs/verification/run_tests.py` and `replay.py` added. `CLAUDE.md` rewritten shorter.
+
+### Fixed
+- R23: a renamed rule id stops sending instead of repeating; the ledger keeps each rule's series. R25: a follow-up date typed too soon after DOC is not used. R27: a typo in a child's name no longer doubles the check-ups; names with different birth dates are never merged.
+- A typo row added after a message was sent could change the customer's ledger key and repeat the message.
+
+### Verified
+- Real file, a year ahead: the latest-number rule moves no planned message today. With the POS file, 544 messages become 547: two under-18s with nearly the same name on one number were merged into one adult; their birth dates now keep them apart, so one adult follow-up is replaced by four kids' check-ups. Without the POS file nothing changes.
+- 599 tests pass; each new safeguard was switched off in turn and the tests noticed.
+
+### Gaps
+- Two customers with exactly the same name and no birth date are treated as one (accepted). Two siblings with nearly the same name and no birth dates get one check-up message (listed).
+
+---
+
+## [Unreleased] - 2026-12-22 (e): A settings file and Data check for non-technical staff
+
+### Changed
+- **New settings file layout.** It opens on Settings with ten yellow cells: shop name, owner's number, go-live date, four On/Off switches, sending hours, daily limit. Messages has plain labels. Rules and the technical settings (Advanced) are hidden. Help is one page. Older files still work as they are.
+- `python -m followup_desk.template --upgrade OLD NEW` moves an older file to this layout with the shop's values, wording, timing, notices and opt-outs. The old file is only read.
+- Data check says "Must fix" and "Please check", lists only those, and folds the notes into one line (double-click to read).
+- Default kids' messages suit a parent or a teenager.
+
+### Fixed
+- R24: the banner stays red while checks keep failing. R26: a Malaysian mobile with a digit too many or too few is held (before: tried). R28: "Mr. MOHD" / "Ms. NUR" become the full name.
+
+### Verified
+- The shop's real settings, upgraded into a scratch folder: same follow-ups, same wording; birthdays come on (about 1,100 a year). 8 customer rows are held for their digit count.
+
+---
+
+## [Unreleased] - 2026-12-22 (d): Adult or child by age; birthday month
+
+### Changed
+- **Adult or child (owner's decision):** 18 or over on the day a message is due = adult, under 18 = child. Order: CUSTOMER TYPE, birth date, ITEM TYPE. POS entries marked inactive still give the age. Mr./Ms. only from 18. Data check counts under-18s not marked KID and names customers marked KID who are 18 or over.
+- **A linked POS file that cannot be used now pauses follow-ups too** (before: birthdays only), because children would get the adult message. The window says so. CUSTOMER TYPE rows, rows with their own IC number and notices to everyone go on.
+- **Birthdays go by month (owner's decision):** new `when` value `Birth month`. Sent during that month after the day's follow-ups, spread over the days left (at least 5 a day); not reached by month end = Missed. Going live mid-month covers that month. Default text "Happy birthday month, {name}!". `Yearly` still means on the day.
+- One wish a year is now checked under every name and number the person has, so correcting a birth date afterwards does not repeat it.
+
+### Verified
+- Real file, 22 Dec 2026 to 31 Dec 2027 (counts only): 400 messages become 550; 27 adult messages to under-18s and 1 late check-up removed, 178 check-ups added; none has the wrong audience for the age. Without the POS file, due and missed messages are identical to before.
+
+---
+
+## [Unreleased] - 2026-12-22 (c): Opt-out and send-history safety fixes
+
+### Fixed
+- **R19 (High):** STOP in STATUS on one row now stops every row of that person, everyone on that number, and the same name on another number (listed on Data check). It counts even when that row is skipped for another problem.
+- **R20 (High):** an opt-out sheet named `Optout`, `OptOuts`, `Opted out`, `Opt-out (2)` or `STOP list` is recognised. With no opt-out sheet at all, nobody is messaged and Data check says why.
+- **R21 (High):** when `state.db` is missing or empty but daily copies exist, the app refuses to start and names the copy to restore. `Remove FollowUp Desk.bat` deletes the history only when DELETE is typed.
+- **R22:** an unknown STATUS word (`DNC`, `Do not contact`) stops messages, with a warning. Blank, `-`, `Active`, `Aktif` and `OK` do not.
+
+### Added
+- Data check warns when a Scheduled message is for more people than can be sent within its grace days.
+
+### Changed
+- The 18 rule (not built yet) is simplified: age on the day the message is due (`docs/CHECKLIST.md` section 2).
+- Restoring a copy of `state.db`: set `start_date` to tomorrow first, because sends made after the copy are not in it (GUIDE).
+
+---
+
+## [Unreleased] - 2026-12-22 (b): Decisions and next steps written down (documents only)
+
+### Changed
+- **Decision (owner):** the line between child and adult is 18 years. Under 18 on the collection date = child. Not built yet; rules, guardrails and two points to confirm are in `docs/CHECKLIST.md` section 2.
+- `docs/CHECKLIST.md` section 1 is now the only ordered list of next actions. Safety fixes come first; the birthday-month rule, simple settings and pilot follow; reading freshness and "Start from row..." wait until after go-live.
+- `docs/DESIGN.md` section 1 lists eight objectives, how each is measured and what is missing.
+- Outdated lines removed (on-the-day birthday question, POS format questions, the fixed `[him/her]` text); the register no longer uses R19 for two items.
+
+### Verified
+- Counts from the real files (read only): 135 collections by people under 18, 121 of them typed as adults. No code changed.
+
+---
+
 ## [Unreleased] - 2026-12-22: The POS's own .xls export is read as it is
 
 ### Changed

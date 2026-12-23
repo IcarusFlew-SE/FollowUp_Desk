@@ -24,8 +24,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from openpyxl import load_workbook
 
-from .domain import (TYPED_SLACK, Audience, Customer, Kind, Rule, Scheduled, When, mask_phone, safe_date,
-                     template_problems, title_for)
+from .domain import (Audience, Customer, Kind, Rule, Scheduled, When, mask_phone, safe_date,
+                     template_problems, title_for, typed_window)
 
 REQUIRED_SCHEDULED_COLUMNS = ("id", "name", "enabled", "send_date", "audience", "message")
 REQUIRED_CUSTOMER_COLUMNS = ("customer_id", "name", "type", "guardian_name", "phone", "consent", "status")
@@ -370,7 +370,7 @@ def _assemble(sheets: dict[str, list[list[Any]]], settings: Settings, customer_c
 
     messages: dict[str, str] = {}
     for number, rec in m_rows:
-        name, text = norm_key(rec.get("name", "")), cell_text(rec.get("text"))
+        name, text = norm_key(rec.get("name") or rec.get("when_it_is_sent") or ""), cell_text(rec.get("text"))
         if not name:
             issues.append(Issue("error", f"Messages row {number}", "the message has no name"))
             continue
@@ -391,16 +391,16 @@ def _assemble(sheets: dict[str, list[list[Any]]], settings: Settings, customer_c
     rules: list[Rule] = []
     seen_rules: set[str] = set()
     for number, rec in r_rows:
-        rule = _parse_rule(number, rec, set(c_headers), messages, seen_rules, issues)
+        rule = _parse_rule(number, rec, set(c_headers), messages, seen_rules, issues, settings.extra)
         if rule is not None:
             rules.append(rule)
 
-    series = {norm_key(rec.get("id", "")): norm_key(rec.get("series") or "")
-              for _, rec in r_rows if rec.get("series")}   # every row, even a switched-off rule: its history still counts
+    series = {norm_key(rec["id"]): norm_key(rec.get("series") or "") or norm_key(rec["id"])
+              for _, rec in r_rows if rec.get("id")}   # every row, even a switched-off rule: its history still counts
     due = {r.due_column: (r.date_column, r.offset_days) for r in rules if r.due_column}
     date_columns = {r.date_column for r in rules} | set(due)
     customers = customers_for(date_columns, issues, due)
-    customers = _apply_opt_out(sheets.get("opt_out"), customers, settings, issues)
+    customers = _apply_opt_out(sheets, customers, settings, issues)
     scheduled = _parse_scheduled_sheet(sheets.get("scheduled"), messages, customers, settings, issues)
     return Book(settings, tuple(customers), tuple(rules), messages, tuple(issues), (), tuple(scheduled),
                 settings_file, series)
@@ -408,29 +408,38 @@ def _assemble(sheets: dict[str, list[list[Any]]], settings: Settings, customer_c
 
 # ----------------------------------------------------------------------------- opt-out list (PDPA)
 
-def _apply_opt_out(rows: list[list[Any]] | None, customers: list[Customer], settings: Settings,
+# Opt-out, Optout, OptOuts, Opted out, Opt-out (2), STOP list... but not 'Optical' or 'Stock'
+_OPT_OUT_SHEET = re.compile(r"opt(ed)?_?outs?(_.*)?|stop(ped|s)?(_.*)?")
+
+
+def _apply_opt_out(sheets: Mapping[str, list[list[Any]]], customers: list[Customer], settings: Settings,
                    issues: list[Issue]) -> list[Customer]:
-    """Optional 'Opt-out' sheet: phone numbers that must never be messaged again.
+    """The 'Opt-out' sheet: phone numbers that must never be messaged again.
 
     It lets the shop honour a 'stop' request without touching the customer data itself.
     """
-    if not rows:
-        return customers
-    stopped = _opt_out_phones(rows, settings.country_code, issues)
+    stopped = _opt_out_phones(sheets, settings.country_code, issues)
     if stopped is None:          # an unreadable opt-out list must never let opted-out people be messaged
-        issues.append(Issue("error", "Opt-out sheet", "missing column 'phone', so the opt-out list cannot be read; "
-                                                      "NOBODY is messaged until the heading 'phone' is back"))
+        issues.append(Issue("error", "Opt-out sheet", "the opt-out list cannot be read, so NOBODY is messaged. There must "
+                                                      "be a sheet named 'Opt-out' with the heading 'phone' in its first "
+                                                      "row; put the name or the heading back"))
         return [replace(c, active=False) for c in customers]
     return [replace(c, active=False) if c.phone in stopped and c.active else c for c in customers]
 
 
-def _opt_out_phones(rows: list[list[Any]] | None, country_code: str, issues: list[Issue] | None = None) -> set[str] | None:
-    """The numbers on the Opt-out sheet; None when the sheet has no 'phone' column (then nobody may be messaged)."""
-    if not rows:
-        return set()
-    headers, records = table(rows)
-    if "phone" not in headers:
-        return None
+def _opt_out_phones(sheets: Mapping[str, list[list[Any]]], country_code: str,
+                    issues: list[Issue] | None = None) -> set[str] | None:
+    """The numbers on the Opt-out sheet(s); None when the shop's settings file has no such sheet, or one has no 'phone' column
+    (then nobody may be messaged: the list was probably renamed)."""
+    found = [rows for name, rows in sheets.items() if _OPT_OUT_SHEET.fullmatch(name)]
+    if not found:
+        return set() if "customers" in sheets else None    # the starter workbook opts out in its required status column
+    records: list[tuple[int, dict[str, Any]]] = []
+    for rows in found:
+        headers, part = table(rows)
+        if rows and "phone" not in headers:
+            return None
+        records += part
     stopped: set[str] = set()
     for number, rec in records:
         if not cell_text(rec.get("phone")):
@@ -472,9 +481,11 @@ DETAILS_DEFAULTS = {             # the optional customer-details file (e.g. the 
 }
 LOG_DEFAULTS = {**LOG_COLUMN_DEFAULTS, **DETAILS_DEFAULTS, "child_item_types": "KID", "customer_sheet": "",
                 "future_days_allowed": "60"}
+PAUSED = "Follow-ups paused"     # `where` of the issue the window shows in its banner
 BIRTHDAY = "birthday"            # the date column birthday rules use; filled in from the details file
 PERSON_SALT = "followup-desk|person|"
 OPTED_OUT_WORDS = {"opted_out", "opt_out", "optout", "stop", "inactive"}
+ACTIVE_WORDS = {"active", "aktif", "ok"}   # any other word in STATUS also stops messages, with a warning
 
 
 def settings_file_for(path: Path | str) -> Path:
@@ -530,8 +541,14 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
     fatal = _config_problems(conf)
     if fatal:
         return Book.failed(*(f"{SETTINGS_FILE_NAME}: {f}" for f in fatal))
-    settings, setting_errors = parse_settings(table(conf["settings"])[1])
+    # the hidden Advanced sheet first: a setting also typed on the Settings sheet wins
+    records = table(conf.get("advanced", []))[1] + table(conf["settings"])[1]
+    settings, setting_errors = parse_settings(records)
     if settings is None:
+        for _, rec in records:                                    # name a setting the way the shop sees it
+            if rec.get("what_to_set") and rec.get("setting"):
+                setting_errors = [e.replace(f"'{rec['setting']}'", f"'{rec['what_to_set']}' ({rec['setting']})")
+                                  for e in setting_errors]
         return Book.failed(*(f"{SETTINGS_FILE_NAME}: {e}" for e in setting_errors))
 
     def opt(key: str) -> str:
@@ -564,21 +581,35 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
 
     def customers_for(date_columns: set[str], issues: list[Issue], due: Mapping[str, tuple[str, int]]) -> list[Customer]:
         customers: list[Customer] = []
+        stops: set[tuple[str, str]] = set()
+        births = _own_birth_entries(found, cols, opt, settings.country_code, today, several, issues)
         details = _read_details(path.parent, opt, settings.country_code, today, issues, linked)
+        for phone, entries in (details or {}).items():
+            births.setdefault(phone, []).extend(entries)
         for position, (name, rows, index, headers) in enumerate(found):
             customers += _parse_log_rows(
                 rows[index + 1:], index + 2, headers, cols, children, (date_columns - {BIRTHDAY}) | {cols["col_date"]},
                 settings, today, future_days, issues,
                 label=f"Customer file sheet '{name}'" if several else "Customer file",
                 row_id_prefix=f"{name}:" if position else "",    # the first sheet keeps its ROW ids
-                due=due, titles={norm_key(c): cell_text(c) for c in rows[index] if c is not None})
-        births = _own_birth_entries(found, cols, opt, settings.country_code, today, several, issues)
-        for phone, entries in (details or {}).items():
-            births.setdefault(phone, []).extend(entries)
+                due=due, titles={norm_key(c): cell_text(c) for c in rows[index] if c is not None},
+                stops=stops, births=births)
+        customers = _stop_whole_person(customers, stops, issues)
+        lost = details is None and bool(opt("details_file").strip().strip('"').strip() or linked.strip())
+        stopped = _opt_out_phones(conf, settings.country_code)
         if details is not None or births:
-            stopped = _opt_out_phones(conf.get("opt_out"), settings.country_code)
-            return _attach_birthdays(customers, births, cols["col_date"], cols["col_gender"], issues,
-                                     stopped if stopped is not None else {c.phone for c in customers})
+            customers = _attach_birthdays(customers, births, cols["col_date"], cols["col_gender"], issues,
+                                          stopped if stopped is not None else {c.phone for c in customers})
+            _report_ages(customers, today, issues)
+        if lost:       # ages are unknown: going on by ITEM TYPE alone would send children the adult message
+            issues.append(Issue("error", PAUSED, "Follow-ups are paused: the customer details (POS) file cannot be used, so "
+                                                 "the app cannot tell who is under 18. See the line about that file on the "
+                                                 "Data check tab. To go on without it, unlink it (More menu, or clear "
+                                                 "the setting details_file)"))
+            return [replace(c, age_missing=c.born is None) for c in customers]    # nor who shares a name: numbers stay
+        customers = _use_latest_number(customers, cols["col_date"], stopped or set(), issues)
+        if details is not None or births:
+            return customers
         if BIRTHDAY in date_columns:
             issues.append(Issue("info", "Birthday messages", f"A birthday rule is on, but the customer file has no "
                                                              f"{opt('details_col_ic')} (IC number) or "
@@ -596,7 +627,7 @@ class _RowDates:
 
     * DOC far in the future: an error, with a suggested year taken from the rows around it (never applied).
     * A typed follow-up date (a rule's due_column, e.g. 1ST FOLLOW UP) that is not a date, or not within
-      more than TYPED_SLACK after DOC + offset: a note, and DOC + offset is used instead.
+      the believable range (typed_window): listed, and DOC + offset is used instead.
     """
 
     def __init__(self, doc_col: str, columns: set[str], due: Mapping[str, tuple[str, int]],
@@ -638,11 +669,15 @@ class _RowDates:
         fallback = self.due.get(column)
         if fallback:
             base = dates.get(fallback[0])
-            if base is not None and not base <= parsed <= base + timedelta(days=max(fallback[1], 0)) + TYPED_SLACK:
-                self.issues.append(Issue("info", where, f"{self.title(column)} {parsed:%d %b %Y} is before "
-                                                        f"{self.title(fallback[0])} or more than {fallback[1] + TYPED_SLACK.days:,} days after it; "
-                                                        f"{self.title(fallback[0])} + {fallback[1]} days is used instead"))
-                return False
+            if base is not None:
+                first, last = typed_window(base, fallback[1])
+                if not first <= parsed <= last:
+                    early = base <= parsed < first       # may be meant: say it, not only as a note
+                    self.issues.append(Issue("warning" if early else "info", where,
+                                             f"{self.title(column)} {parsed:%d %b %Y} is too {'early' if parsed < first else 'late'} "
+                                             f"to be right, so {self.title(fallback[0])} + {fallback[1]} days is used "
+                                             f"instead. The earliest date it can be is {first:%d %b %Y}"))
+                    return False
             return True
         if column != self.doc_col:
             return True
@@ -667,19 +702,22 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
                     children: set[str], date_columns: set[str], settings: Settings, today: date,
                     future_days: int, issues: list[Issue], label: str = "Customer file",
                     row_id_prefix: str = "", due: Mapping[str, tuple[str, int]] | None = None,
-                    titles: Mapping[str, str] | None = None) -> list[Customer]:
+                    titles: Mapping[str, str] | None = None,
+                    stops: set[tuple[str, str]] | None = None,
+                    births: Mapping[str, list[tuple[str, date, str, bool]]] | None = None) -> list[Customer]:
     """One Customer per row (a row is one collection). Rows that only hold the table's pre-filled
     formulas (no date, name or number typed) are ignored. `label` names the sheet in reported issues.
 
     Light, in-memory cleaning only; the file itself is never changed. `due` maps a typed follow-up column
-    (e.g. 1ST FOLLOW UP) to the date it falls back on (DOC + offset); `titles` gives headings as written."""
+    (e.g. 1ST FOLLOW UP) to the date it falls back on (DOC + offset); `titles` gives headings as written.
+    `stops` collects (phone, name) of every row whose STATUS stops messages, also rows skipped for another problem."""
     customers: list[Customer] = []
     groups: dict[tuple[str, date | None], list[int]] = {}
     kinds: dict[str, dict[Kind, list[int]]] = {}         # person -> kind -> row numbers (adult/child mix-ups)
     names: dict[str, str] = {}
-    numbers_of: dict[str, dict[str, list[int]]] = {}       # spelled name -> phone -> row numbers
     item_counts: Counter = Counter()                       # (ITEM TYPE, kind) -> rows
     countries: Counter = Counter()                         # country name -> rows
+    unclear: dict[str, list[int]] = {}                     # unknown STATUS word -> row numbers
     doc_col = cols["col_date"]
     reader = _RowDates(doc_col, date_columns, due or {}, titles or {}, today, future_days, issues)
     errors = 0                                             # rows whose DOC, NAME and CONTACT NO are all Excel errors
@@ -691,27 +729,34 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
             continue
         name = " ".join(cell_text(rec.get(cols["col_name"])).split())     # a line break inside a cell is a space
         where = f"{label} row {number}" + (f" ({name})" if name else "")
-        if not name:
-            issues.append(Issue("error", where, "NAME is empty; no messages for this row"))
-            continue
         phone, note = read_phone(rec.get(cols["col_phone"]), settings.country_code)
+        status = cell_text(rec.get(cols["col_status"]))
+        active = not _bare(status) or norm_key(status) in ACTIVE_WORDS      # '-' counts as blank
+        if not active:
+            if stops is not None:
+                stops.add((phone or "", spelled(name)))
+            if norm_key(status) not in OPTED_OUT_WORDS:
+                unclear.setdefault(status, []).append(number)
+        if not name:
+            issues.append(Issue("error", where, "Type the NAME. This row gets no messages until then"))
+            continue
         if phone is None:
-            issues.append(Issue("error", where, note or "CONTACT NO is missing or not a valid phone number; "
-                                                        "no messages for this row"))
+            issues.append(Issue("error", where, note or "Type a correct CONTACT NO: it is missing or not a valid "
+                                                        "phone number. This row gets no messages until then"))
+            continue
+        if settings.country_code == "60" and malaysian_mobile_length_wrong(phone):
+            issues.append(Issue("error", where, f"Correct the CONTACT NO: {mask_phone(phone)} has a digit too many or too few "
+                                                "for a Malaysian mobile. This row gets no messages until then"))
             continue
         countries[COUNTRIES.get(country_of(phone) or "", ("other countries",))[0]] += 1
         if note:
             issues.append(Issue("warning", where, f"CONTACT NO {mask_phone(phone)} {note}"))
-        elif settings.country_code == "60" and malaysian_mobile_length_wrong(phone):
-            issues.append(Issue("warning", where, f"CONTACT NO {mask_phone(phone)} has a digit too many or too few "
-                                                  "for a Malaysian mobile; the message will probably fail. "
-                                                  "Please check the number"))
         if re.fullmatch(r"[\d.\s]+", name):
             issues.append(Issue("warning", where, f"NAME looks like a number ('{name}'); it is used as written"))
 
         if not cell_text(rec.get(doc_col)):
-            issues.append(Issue("warning", where, f"{reader.title(doc_col)} is empty; "
-                                                  "no messages for this row until it is filled in"))
+            issues.append(Issue("warning", where, f"Type the {reader.title(doc_col)}: it is empty. This row gets no "
+                                                  "messages until then"))
         dates = reader.read(rec, number, where)
 
         item_type = cell_text(rec.get(cols["col_item_type"]))
@@ -719,22 +764,23 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
         kind = Kind.CHILD if any(t in item_key for t in children) else Kind.ADULT
         item_counts[(item_type.upper(), kind)] += 1
         marked = cell_text(rec.get(cols["col_customer_type"]))
+        kind_typed = False
         if marked:                                        # optional column: the shop's own word wins
             mark_key = norm_key(marked)
+            kind_typed = True
             if mark_key in ADULT_WORDS:
                 kind = Kind.ADULT
             elif mark_key in CHILD_WORDS or mark_key in children:     # whole word: 'NOT KID' is not a child
                 kind = Kind.CHILD
             else:
+                kind_typed = False
                 issues.append(Issue("warning", where, f"CUSTOMER TYPE '{marked[:30]}' is not ADULT or KID; "
-                                                      "ITEM TYPE is used instead"))
-        status = norm_key(rec.get(cols["col_status"], "") or "")
+                                                      "the birth date or ITEM TYPE is used instead"))
         receipt = cell_text(rec.get(cols["col_receipt"]))
         person = person_key(phone, name)
         groups.setdefault((person, dates.get(doc_col)), []).append(number)
         kinds.setdefault(person, {}).setdefault(kind, []).append(number)
         names[person] = name
-        numbers_of.setdefault(spelled(name), {}).setdefault(phone, []).append(number)
         text = {k: cell_text(v) for k, v in rec.items()}
         text["name"] = name
         if kind is Kind.ADULT and not text.get("title"):   # a child's message goes to the guardian, whose gender is unknown
@@ -742,9 +788,14 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
         customers.append(Customer(
             id=receipt or f"{row_id_prefix}ROW{number}", name=name, kind=kind, guardian="", phone=phone,
             consent=True,   # collected in store on paper (Settings: consent_basis); opt-outs are honoured
-            active=status not in OPTED_OUT_WORDS, text=text, dates=dates, person=person,
+            active=active, text=text, dates=dates, person=person, kind_typed=kind_typed,
         ))
     reader.finish()
+    for word, numbers in unclear.items():
+        issues.append(Issue("warning", f"{label} STATUS '{word[:30]}'",
+                            f"The app does not know this word, so to be safe the customers on row(s) "
+                            f"{', '.join(map(str, numbers[:6]))}{' and more' if len(numbers) > 6 else ''} get no messages. "
+                            "If they may be messaged, clear the cell or type Active; if not, type Stop"))
     if errors:
         issues.append(Issue("warning", label, f"{errors:,} rows have only Excel errors (such as #N/A) in DOC, NAME and "
                                               "CONTACT NO, so they are skipped. Fix the formulas or type the values"))
@@ -759,15 +810,9 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
             issues.append(Issue("warning", f"{label} rows {', '.join(map(str, sorted(child + adult)[:6]))} "
                                            f"({names[person]})",
                                 f"The same name and number is a child on row(s) {', '.join(map(str, child[:3]))} and an "
-                                f"adult on row(s) {', '.join(map(str, adult[:3]))}, so both kinds of message apply. "
+                                f"adult on row(s) {', '.join(map(str, adult[:3]))}, so both kinds of message apply "
+                                "(unless a birth date is known: then the age decides). "
                                 "If one is wrong, correct ITEM TYPE (or type ADULT or KID in a CUSTOMER TYPE column)"))
-    for name, phones in numbers_of.items():
-        if len(phones) > 1:
-            seen_on = sorted(rows[0] for rows in phones.values())
-            issues.append(Issue("info", f"{label} rows {', '.join(map(str, seen_on[:6]))} ({name})",
-                                f"The same name has {len(phones)} different numbers, so each number is messaged "
-                                "on its own. If it is one person who changed number, that is fine; if a number is "
-                                "mistyped, correct it"))
     if item_counts:
         shown = sorted(item_counts.items(), key=lambda kv: (-kv[1], kv[0][0]))
         parts = [f"{item or '(blank)'} {count:,}" + (" (child)" if kind is Kind.CHILD else "")
@@ -775,32 +820,55 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
         more = f" and {len(shown) - 12} more" if len(shown) > 12 else ""
         issues.append(Issue("info", f"{label} ITEM TYPE",
                             "Item types read: " + ", ".join(parts) + more + ". Those marked (child) get the children's "
-                            "messages; change which words count as a child in the setting child_item_types"))
+                            "messages when no birth date is known; change which words count as a child in the setting child_item_types"))
     if set(countries) - {"Malaysia"}:
         issues.append(Issue("info", f"{label} CONTACT NO", "Phone numbers read: " + ", ".join(
             f"{name} {count:,}" for name, count in countries.most_common())))
-    return _merge_name_typos(customers, doc_col, groups, names, label, issues)
+    return _merge_name_typos(customers, doc_col, groups, names, label, issues, births or {})
+
+
+def _stop_whole_person(customers: list[Customer], stops: set[tuple[str, str]], issues: list[Issue]) -> list[Customer]:
+    """A STOP in STATUS on one row stops every row with that number, and every row with that name on another number.
+    The same name can be somebody else, so those are listed: a missed message can be fixed, one after a STOP cannot."""
+    phones, names = {p for p, _ in stops if p}, {n for _, n in stops if n}
+    out, other_numbers = [], {}
+    for c in customers:
+        if c.active and (c.phone in phones or spelled(c.name) in names):
+            if c.phone not in phones:
+                other_numbers[(c.name, c.phone)] = None
+            c = replace(c, active=False)
+        out.append(c)
+    for name, phone in other_numbers:
+        issues.append(Issue("warning", f"STATUS ({name})", f"This name has a STOP on another row, so {mask_phone(phone)} "
+                                                           "gets no messages either. If it is a different person, make "
+                                                           "the two names different (e.g. add a second name)"))
+    return out
 
 
 NAME_TYPO_RATIO = 0.85   # 'ALI B ABU' / 'ALI BIN ABU' score 0.90; a couple sharing a phone scored 0.67 or less in the shop's file
 
 
 def _merge_name_typos(customers: list[Customer], doc_col: str, groups: Mapping[tuple[str, date | None], list[int]],
-                      names: Mapping[str, str], label: str, issues: list[Issue]) -> list[Customer]:
-    """Adults with the same number and DOC whose names differ only by a typo would be two people and get the
-    same message twice. Treat them as one person (the smaller key, so row order never changes who it is) and
-    say so. Clearly different names on one number (a couple sharing a phone) stay two people."""
-    by_visit: dict[tuple[str, date | None], set[str]] = {}
+                      names: Mapping[str, str], label: str, issues: list[Issue],
+                      births: Mapping[str, list[tuple[str, date, str, bool]]]) -> list[Customer]:
+    """Two adults, or two children, with the same number and DOC whose names differ only by a typo would be two people
+    and get the same message twice. Treat them as one person (the smaller key, so row order never changes who it is) and
+    say so. Clearly different names on one number (a couple sharing a phone), and names with different known birth
+    dates (a brother and sister), stay two people."""
+    def born(phone: str, person: str) -> set[date]:
+        return {d for name, d, _, _ in births.get(phone, ()) if _bare(name) == _bare(names[person])}
+
+    by_visit: dict[tuple[Kind, str, date | None], set[str]] = {}
     for c in customers:
-        if c.kind is Kind.ADULT:
-            by_visit.setdefault((c.phone, c.dates.get(doc_col)), set()).add(c.person)
-    alias: dict[str, str] = {}
-    for (_, doc), people in by_visit.items():
+        by_visit.setdefault((c.kind, c.phone, c.dates.get(doc_col)), set()).add(c.person)
+    alias: dict[tuple[Kind, str], str] = {}
+    for (kind, phone, doc), people in by_visit.items():
         ordered = sorted(people)
         for i, person in enumerate(ordered):
             for earlier in ordered[:i]:
-                if similar(names[person], names[earlier]):
-                    alias[person] = alias.get(earlier, earlier)
+                a, b = born(phone, person), born(phone, earlier)
+                if similar(names[person], names[earlier]) and not (a and b and not a & b):
+                    alias[kind, person] = alias.get((kind, earlier), earlier)
                     rows = sorted(groups.get((earlier, doc), []) + groups.get((person, doc), []))
                     issues.append(Issue("warning", f"{label} rows {', '.join(map(str, rows[:6]))} "
                                                    f"({names[earlier]} / {names[person]})",
@@ -810,8 +878,56 @@ def _merge_name_typos(customers: list[Customer], doc_col: str, groups: Mapping[t
                     break
     if not alias:
         return customers
-    return [replace(c, person=alias[c.person]) if c.kind is Kind.ADULT and c.person in alias else c
-            for c in customers]
+    known: dict[tuple[Kind, str], list[str]] = {}       # the key used -> every key it stands for: a typo row added later
+    for (kind, person), used in sorted(alias.items()):  # can change the key used, and must not repeat what was sent
+        known.setdefault((kind, used), [used]).append(person)
+    out = []
+    for c in customers:
+        used = alias.get((c.kind, c.person), c.person)
+        out.append(replace(c, person=used, people=tuple(known[c.kind, used])) if (c.kind, used) in known else c)
+    return out
+
+
+def _use_latest_number(customers: list[Customer], doc_col: str, stopped: set[str], issues: list[Issue]) -> list[Customer]:
+    """The same name on several numbers is one customer who changed number (owner's decision, 22 Dec 2026): every message
+    goes to the number of the latest collection, once. Different known birth dates prove they are different people: those
+    keep their own numbers, and so does a row of that name with no birth date (nobody can tell whose it is).
+    The ledger identities stay as they were, so nothing already sent is repeated. A STOP on any of the numbers stops all."""
+    by_name: dict[str, set[str]] = {}
+    rows_of: dict[str, list[int]] = {}
+    born: dict[str, date] = {}
+    for i, c in enumerate(customers):
+        by_name.setdefault(spelled(c.name), set()).add(c.person)
+        rows_of.setdefault(c.person, []).append(i)
+        if c.born or c.dates.get(BIRTHDAY):
+            born[c.person] = c.born or c.dates[BIRTHDAY]
+    out = list(customers)
+    for name, people in by_name.items():
+        if len({customers[i].phone for p in people for i in rows_of[p]}) < 2:
+            continue
+        where, dates = f"Customer file ({name})", {born[p] for p in people if p in born}
+        groups = [people] if len(dates) < 2 else [{p for p in people if born.get(p) == d} for d in dates]
+        if len(dates) > 1:
+            issues.append(Issue("info", where, "The same name has different birth dates, so these are different people "
+                                               "and each keeps their own number"))
+        for group in groups:
+            rows = sorted(i for p in group for i in rows_of[p])
+            phones = {customers[i].phone for i in rows}
+            if len(phones) < 2:
+                continue
+            latest = customers[max(rows, key=lambda i: (customers[i].dates.get(doc_col) or date.min, i))]
+            stop = bool(phones & stopped) or not all(customers[i].active for i in rows)
+            keys = sorted({k for i in rows for k in (customers[i].people or (customers[i].key,))})
+            for i in rows:
+                c = customers[i]
+                out[i] = replace(c, phone=latest.phone, active=c.active and not stop,
+                                 people=tuple(dict.fromkeys([c.key, *keys])))
+            proven = all(p in born for p in group)
+            text = ("One of this customer's numbers asked to stop, so none of them gets messages" if stop else
+                    f"This name is on {len(phones)} numbers, so every message goes to the latest one, {mask_phone(latest.phone)}")
+            issues.append(Issue("info" if proven else "warning", where, text + ("" if proven else
+                                ". If they are different people, make the names different (e.g. add a second name)")))
+    return out
 
 
 def spelled(name: str) -> str:
@@ -950,9 +1066,9 @@ def _typed_dob(raw: Any, order: str | None, today: date) -> tuple[date | None, b
 
 
 def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues: list[Issue],
-                  linked: str = "") -> dict[str, list[tuple[str, date, str]]] | None:
-    """The optional customer-details file: phone -> [(name, birth date, sex)]. Read from a copy and never changed, like the
-    shop's file. A problem here only switches birthday messages off (listed in Data check); follow-ups go on.
+                  linked: str = "") -> dict[str, list[tuple[str, date, str, bool]]] | None:
+    """The optional customer-details file: phone -> [(name, birth date, sex, active)]. Read from a copy and never changed, like the
+    shop's file. A problem here switches birthday messages off and pauses follow-ups (listed in Data check).
     Two ways to link it: the setting details_file (a name in the shop's folder, or a full path), or the file picked
     in the app (`linked`, kept on this PC). The setting wins when both are there.
     The IC number is used for the birth date and sex only and is never kept; other columns are never used."""
@@ -987,7 +1103,7 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
                                             f"{opt('details_col_phone')} and {opt('details_col_ic')} or "
                                             f"{opt('details_col_dob')}. Common headings such as CUSTOMER, MOBILE, NRIC "
                                             "or DATE OF BIRTH are recognised too. Birthday messages are off. Type the "
-                                            "file's own headings in the Settings rows details_col_name, details_col_phone, "
+                                            "file's own headings in the settings details_col_name, details_col_phone, "
                                             f"details_col_ic and details_col_dob in '{SETTINGS_FILE_NAME}'"))
         return None
     rows, index, headers, cands = located
@@ -1009,12 +1125,12 @@ def _read_details(folder: Path, opt: Any, country_code: str, today: date, issues
 
 
 def _birth_entries(records: list[Mapping[str, Any]], col: Mapping[str, str], phone_of: Any,
-                   today: date) -> tuple[dict[str, list[tuple[str, date, str]]], str]:
-    """(phone -> [(name, birth date, sex)], plain-English counts) from rows with a name, a phone and an IC number
+                   today: date) -> tuple[dict[str, list[tuple[str, date, str, bool]]], str]:
+    """(phone -> [(name, birth date, sex, active)], plain-English counts) from rows with a name, a phone and an IC number
     (MyKad YYMMDD-PB-NNNN) or date-of-birth column. `col` maps name/ic/dob/gender/active to a heading ('' = no column)
     and phone to a list of headings: a row with two numbers is found under both (the name must still match)."""
     order = _dob_order([rec.get(col["dob"]) for rec in records])
-    found: dict[str, list[tuple[str, date, str]]] = {}
+    found: dict[str, list[tuple[str, date, str, bool]]] = {}
     read = no_date = clash = unclear = no_phone = inactive = 0
     for rec in records:
         name = cell_text(rec.get(col["name"]))
@@ -1022,9 +1138,8 @@ def _birth_entries(records: list[Mapping[str, Any]], col: Mapping[str, str], pho
         if not name or not phones:
             no_phone += bool(name)
             continue
-        if col.get("active") and norm_key(cell_text(rec.get(col["active"]))) in INACTIVE_WORDS:
-            inactive += 1
-            continue
+        active = not (col.get("active") and norm_key(cell_text(rec.get(col["active"]))) in INACTIVE_WORDS)
+        inactive += not active
         try:
             typed, ambiguous = _typed_dob(rec.get(col["dob"]), order, today)
         except ValueError:
@@ -1034,33 +1149,47 @@ def _birth_entries(records: list[Mapping[str, Any]], col: Mapping[str, str], pho
             typed = None                                  # a birth date in the future is a typo: the IC decides
         from_ic = dob_from_ic(rec.get(col["ic"]), today)
         if typed and from_ic and (typed.month, typed.day) != (from_ic.month, from_ic.day):
-            clash += 1                                    # which one is right is unknown: no wish rather than a wrong one
+            clash += active                                    # which one is right is unknown: no wish rather than a wrong one
             continue
         born = typed or from_ic
         if born is None or born > today:
-            no_date += 1
+            no_date += active
             continue
         sex = sex_from_ic(rec.get(col["ic"])) if from_ic else ""    # the IC wins over a typed gender
         if not sex and col.get("gender"):
             sex = {"Mr.": "M", "Ms.": "F"}.get(title_for(cell_text(rec.get(col["gender"]))), "")
         for phone in phones:
-            found.setdefault(phone, []).append((name, born, sex))
-        read += 1
+            found.setdefault(phone, []).append((name, born, sex, active))
+        read += active
     return found, (f"{read:,} birth dates read"
                         + (f"; {no_date:,} rows without a usable IC number or date of birth" if no_date else "")
                         + (f"; {no_phone:,} rows without a usable phone number" if no_phone else "")
-                        + (f"; {inactive:,} rows marked inactive were not used" if inactive else "")
+                        + (f"; {inactive:,} rows marked inactive were not used for birthdays (only for the age)" if inactive else "")
                         + (f"; {clash:,} rows where the date of birth and the IC number disagree (no birthday "
                            "message for them until one is corrected)" if clash else "")
                         + (f"; {unclear:,} dates of birth such as 03/04/1990 could be day/month or month/day, so the IC "
                            "number was used or no birthday is sent; type them as Excel dates to fix" if unclear else ""))
 
 
+def _report_ages(customers: list[Customer], today: date, issues: list[Issue]) -> None:
+    """Say where the age (18 or over = adult) overrules ITEM TYPE."""
+    young = {c.person for c in customers if c.born and c.kind is Kind.ADULT and c.kind_on(today) is Kind.CHILD}
+    grown = {c.person: c.name for c in customers if c.born and c.kind is Kind.CHILD and c.kind_on(today) is Kind.ADULT}
+    if young:
+        issues.append(Issue("info", "Adult or child", f"{len(young):,} customers are under 18 today although ITEM TYPE does not "
+                                                      "say KID. Messages due before their 18th birthday are the children's"))
+    if grown:
+        names = ", ".join(list(grown.values())[:6]) + (" and more" if len(grown) > 6 else "")
+        issues.append(Issue("warning", "Adult or child", f"ITEM TYPE says KID, but these customers are 18 or over, so they get "
+                                                         f"the adult messages: {names}. If it is a child's order under a "
+                                                         "parent's name, type the child's name, or KID in a CUSTOMER TYPE column"))
+
+
 def _own_birth_entries(found: list, cols: Mapping[str, str], opt: Any, country_code: str, today: date,
-                       several: bool, issues: list[Issue]) -> dict[str, list[tuple[str, date, str]]]:
+                       several: bool, issues: list[Issue]) -> dict[str, list[tuple[str, date, str, bool]]]:
     """Birth dates from an optional IC number (or DOB) column in the shop's own customer file, read like the details
     file's. No such column: nothing, and nothing is said."""
-    births: dict[str, list[tuple[str, date, str]]] = {}
+    births: dict[str, list[tuple[str, date, str, bool]]] = {}
     for sheet, rows, index, headers in found:
         label = f"Customer file sheet '{sheet}'" if several else "Customer file"
         col = {"name": cols["col_name"], "phone": [cols["col_phone"]]}
@@ -1084,15 +1213,15 @@ def _own_birth_entries(found: list, cols: Mapping[str, str], opt: Any, country_c
     return births
 
 
-def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tuple[str, date, str]]], doc_col: str,
+def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tuple[str, date, str, bool]]], doc_col: str,
                       gender_col: str, issues: list[Issue], stopped: set[str] = frozenset()) -> list[Customer]:
-    """Give each person in the shop's file their birth date, so the Yearly birthday rules can use it.
+    """Give each person in the shop's file their birth date, for the birthday rules and for their age (adult or child).
 
     Match: same phone and the same name (ignoring spaces, case and punctuation). Not 'similar' as for typos: a mother
     and daughter on one phone can be one letter apart (TAN MEI LING / TAN MEI LIN). Several birth dates = no wish, listed.
     Once a year: people with the same birth date and the same phone or the same name are one person. The date goes on
-    their most recent row only and their wish is counted under phone + birth date, so a name spelled two ways, or
-    repeated order rows, get one wish.
+    their most recent row only and their wish is counted once for all their names and numbers, so a name spelled two ways,
+    or repeated order rows, get one wish. The age (`born`) goes on every row dated on or after the birth date.
     Gender: when every matched entry's IC gives the same sex, a blank GENDER on an adult's rows is read from it (Mr./Ms.)."""
     people: dict[str, list[int]] = {}
     for i, c in enumerate(customers):
@@ -1104,13 +1233,19 @@ def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tupl
         phone = customers[rows[0]].phone
         mine = {_bare(n) for n in names} - {""}
         matched = [e for e in details.get(phone, ()) if _bare(e[0]) in mine]
-        dates = {d for _, d, _ in matched}
-        sexes = {s for *_, s in matched}
+        dates = {d for _, d, _, active in matched if active}
+        ages = dates or {d for _, d, _, _ in matched}                  # an inactive entry still tells the age
+        age = next(iter(ages)) if len(ages) == 1 else None
+        sexes = {s for _, _, s, active in matched if active}
         title = title_for(sexes.pop()) if len(sexes) == 1 else ""      # '' (blank sex) gives no title
         titled = False
         for i in rows:
             c = customers[i]
-            if title and c.kind is Kind.ADULT and not c.text.get("title") and not c.text.get(gender_col):
+            if age and not c.kind_typed and age <= (c.dates.get(doc_col) or age):
+                c = customers[i] = replace(c, born=age)
+                if c.kind is Kind.CHILD and not c.text.get("title"):   # typed KID; used only once they are 18
+                    c = customers[i] = replace(c, text={**c.text, "title": title_for(c.text.get(gender_col, ""))})
+            if title and (c.kind is Kind.ADULT or c.born) and not c.text.get("title") and not c.text.get(gender_col):
                 customers[i] = replace(c, text={**c.text, "title": title})
                 titled = True
         gendered += titled
@@ -1119,7 +1254,7 @@ def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tupl
         elif dates:
             issues.append(Issue("warning", f"Birthday messages ({customers[rows[0]].name})",
                                 f"{len(dates)} different birth dates (IC number or date of birth) for this name and number "
-                                f"({mask_phone(phone)}), so no birthday message is sent. Correct the wrong one in the "
+                                f"({mask_phone(phone)}), so no birthday message is sent and ITEM TYPE decides adult or child. Correct the wrong one in the "
                                 "customer file or the details file"))
         else:
             not_found += 1
@@ -1151,9 +1286,9 @@ def _attach_birthdays(customers: list[Customer], details: Mapping[str, list[tupl
         carrier = max(rows, key=lambda i: (customers[i].dates.get(doc_col) or date.min, i))
         first_seen = min(rows, key=lambda i: (customers[i].dates.get(doc_col) or date.max, i))
         c = customers[carrier]
-        # keyed on the number of their EARLIEST collection: a new row (a later DOC) never changes it, so never repeats it
-        out[carrier] = replace(c, dates={**c.dates, BIRTHDAY: dob},
-                               yearly_person=person_key(customers[first_seen].phone, f"born {dob.isoformat()}"))
+        # the EARLIEST collection's key first: a new row (a later DOC) never changes it
+        out[carrier] = replace(c, dates={**c.dates, BIRTHDAY: dob}, yearly_people=tuple(dict.fromkeys(
+            [customers[first_seen].key] + sorted(customers[i].key for i in rows))))
         if len(phones) > 1:
             issues.append(Issue("info", f"Birthday messages ({c.name})",
                                 f"The same person (same name and birth date) is on {len(phones)} numbers; the "
@@ -1201,6 +1336,16 @@ def _parse_scheduled_sheet(rows: list[list[Any]] | None, messages: Mapping[str, 
         item = _parse_scheduled(number, rec, messages, known, settings, seen, issues)
         if item is not None:
             out.append(item)
+            people = len({c.key for c in customers if c.eligible
+                          and c.in_audience(item.audience, item.send_on)
+                          and (not item.customer_ids or c.id in item.customer_ids)})
+            most = settings.max_per_day * (item.grace_days + 1)
+            if people > most:
+                issues.append(Issue("warning", f"Scheduled row {number} ({item.id})",
+                                    f"this message is for {people:,} people, but at most {most:,} can be sent in time "
+                                    f"({settings.max_per_day} a day, {item.grace_days + 1} day(s)); the rest go to the "
+                                    "Missed tab. Choose fewer people in customer_ids, or raise grace_days to "
+                                    f"{-(-people // settings.max_per_day) - 1} or more"))
     return out
 
 
@@ -1257,7 +1402,7 @@ def _parse_scheduled(number: int, rec: dict[str, Any], messages: Mapping[str, st
 def parse_settings(records: list[tuple[int, dict[str, Any]]]) -> tuple[Settings | None, list[str]]:
     raw: dict[str, Any] = {}
     for _, rec in records:
-        key = norm_key(rec.get("setting", ""))
+        key = norm_key(rec.get("setting") or rec.get("what_to_set") or "")    # a row the shop added has no hidden name
         if key:
             raw[key] = rec.get("value")
     errors: list[str] = []
@@ -1319,7 +1464,8 @@ def parse_settings(records: list[tuple[int, dict[str, Any]]]) -> tuple[Settings 
 
 
 def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
-                messages: Mapping[str, str], seen: set[str], issues: list[Issue]) -> Rule | None:
+                messages: Mapping[str, str], seen: set[str], issues: list[Issue],
+                switches: Mapping[str, str]) -> Rule | None:
     where = f"Rules row {number}"
     rule_id = norm_key(rec.get("id", ""))
     if not rule_id:
@@ -1335,6 +1481,13 @@ def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
     if enabled is None:
         issues.append(Issue("error", where, "'enabled' must be Yes or No; this rule is off"))
         return None
+    switch = norm_key(rec.get("switch") or "")       # optional: the On/Off setting the shop uses for this rule
+    if enabled and switch:
+        typed = switches.get(switch, "")
+        enabled = {"on": True, "off": False}.get(typed.lower(), parse_yes_no(typed))
+        if enabled is None:
+            issues.append(Issue("error", "Settings sheet", f"Pick On or Off for '{cell_text(rec.get('name')) or rule_id}' "
+                                                           f"({switch}). It is not sent until then"))
     if not enabled:
         return None
 
@@ -1346,7 +1499,7 @@ def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
         problems.append(f"date_column '{column}' is not a column on the Customers sheet")
     message = norm_key(rec.get("message", ""))
     if message not in messages:
-        problems.append(f"message '{message}' was not found (or has errors)")
+        problems.append(f"message '{message}' was not found (or is empty, or has errors): see the Messages sheet")
     offset = _int(rec.get("offset_days"), 0, -1200, 1200, "offset_days", problems)
     grace = _int(rec.get("grace_days"), 3, 0, 365, "grace_days", problems)
     if problems or audience is None or when is None:
