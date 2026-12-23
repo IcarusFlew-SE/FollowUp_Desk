@@ -73,7 +73,7 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R26 | A Malaysian mobile with the wrong digit count is held and listed (landlines are still accepted) | **Done** 22 Dec |
 | R27 | Kids with a name typo on one number and DOC got each check-up twice | **Done** 22 Dec: merged like adults, unless their known birth dates differ (brother and sister) |
 | R28 | Part names (MOHD, NUR, SITI...) are greeted with the full name | **Done** 22 Dec |
-| R29 | Smaller audit items: cycle crossing 22:00 or midnight keeps sending under the old hours/day cap; compose box vanishing counts as SENT; non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; customer-file temp copy left in `%TEMP%` after a hard kill; port 47653 held by another program reads as "already running" | Open, Low |
+| R29 | Smaller audit items (**done** 23 Dec: round crossing 22:00 or midnight; message box vanishing counted as SENT). Left: non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; customer-file temp copy left in `%TEMP%` after a hard kill; port 47653 held by another program reads as "already running" | Open, Low |
 
 ## 5. Enhancements backlog (none started; each is optional, owner picks)
 
@@ -94,7 +94,7 @@ Not proposed (scope creep or against the design): in-app message editor, reply i
 
 | # | Question | Default if nobody answers |
 |---|---|---|
-| J1-J7 | Developer-side actions for the judgement calls (`EVALUATION.md` section 3)? | Not started |
+| J1-J7 | Developer-side actions for the judgement calls (`EVALUATION.md` section 3)? | J1, J3 done 23 Dec; J2, J4 need nothing; J5-J7 not started |
 | E4, E7-E10 | Any further enhancements? | None |
 
 Answered 10 Dec: **C8** risk accepted; the shop's business number is linked by QR on install day. **C10** the file stays on the shop PC (no OneDrive). **Summary number:** the owner's own WhatsApp (`shop_phone`), also shown in the window. **C11** E1-E3 done.

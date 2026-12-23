@@ -70,7 +70,10 @@ Moving to B later changes only the `Sender` class.
 | App killed or power cut mid-send | Message becomes **CHECK THE CHAT**; never resent by itself |
 | WhatsApp logged out | Stops before claiming anything; banner says "Connect WhatsApp" |
 | Invalid number | Recorded as not sent; retried up to 3 times, then shown as given up |
-| 3 problems in a row | Stops the round; staff look, then turn OFF and ON |
+| 3 problems in a row | Stops the round; staff look, then turn OFF and ON. Failures on landlines do not count |
+| Closing time or midnight during a round, or the PC slept in it | Stops before the next message; the rest wait |
+| WhatsApp's message box vanishes after sending | **CHECK THE CHAT**; never resent by itself |
+| Hidden sheet in the customer file | Skipped and listed; a STOP on it still counts |
 | Browser call stuck | Watchdog turns the banner red: "close the app and open it again" |
 | More than 30 due in a day | The rest go out the next day, still inside the late allowance |
 | Phone, name or DOC corrected after a send | Seen as a new person; may repeat inside its window (accepted; correct typos the same day) |

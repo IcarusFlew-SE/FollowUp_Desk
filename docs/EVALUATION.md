@@ -55,7 +55,7 @@ Real-file facts (10 Dec, counts only): 0 landline numbers, 1 visible sheet (none
 | J6 | `offset_days` below 0 accepted | No use in the shop file (a message before the collection date makes no sense) | **Dev:** for the shop file, a negative offset switches that rule off with a plain error; the starter workbook keeps allowing it | XS |
 | J7 | No length limit on a message or a name | Low: WhatsApp accepts ~65,000 characters; very long texts read badly | **Dev:** Data check warning when a message is over 1,000 characters or a name over 60 | XS |
 
-**Recommended order:** J3 (prevents a possible repeat), J1 (keeps one bad row from delaying others), then J5, J6, J7 together.
+**J1 and J3 are done** (23 Dec; the table shows the behaviour before). Still open: J5, J6, J7, best done together.
 Each one: a test that fails before the change, the full suite, and the real-file replay (only Data check lines may change).
 
 ## 4. What this does not show

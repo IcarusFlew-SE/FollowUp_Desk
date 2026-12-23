@@ -95,6 +95,6 @@ E7 (weekly backup reminder) would help the second.
 Answered 10 Dec: WhatsApp risk accepted (business number linked on install day); file stays on the shop PC;
 summary goes to the owner's own WhatsApp and shows on the Activity tab; E1-E3 done.
 
-1. **Judgement calls:** go ahead with the developer actions for J3, J1, J5, J6 and J7 (`EVALUATION.md` section 3)?
+1. **Judgement calls:** go ahead with the developer actions for J5, J6 and J7 (J1 and J3 done 23 Dec) (`EVALUATION.md` section 3)?
 2. **Dependency hardening (R14):** OK to switch the install to fully pinned, hashed requirements? It slightly complicates updates.
 3. **Further polish:** E4 (group Data check problems) and E7 (weekly backup reminder) are the next most useful.

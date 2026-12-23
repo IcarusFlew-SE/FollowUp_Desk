@@ -7,6 +7,23 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-23: Four small fixes before the pilot
+
+### Fixed
+- R29a: if WhatsApp's message box disappears right after sending, the message is now CHECK THE CHAT instead of Sent.
+- R29b: the sending hours and the date are checked before every message, not only when a round starts. A round no longer runs a few minutes past closing, or carries on the next day after the PC slept.
+- J3: hidden sheets in the customer file are skipped, so an old copy cannot message a customer again. Data check lists every sheet read and every one skipped. A STOP on a hidden sheet still counts; a hidden sheet named in `customer_sheet` is still read; if every customer sheet is hidden, the app stops and says how to unhide it. **Last year's sheet must stay visible** until its follow-ups are done.
+- J1: Data check warns about landlines (WhatsApp will probably not reach them). They are still tried, but their failures no longer count toward the stop after 3 problems in a row.
+
+### Verified
+- 617 tests pass. The tests for each fix failed before it.
+- Real-file replay (5 dates, with and without the POS file): all 10 hashes and counts are the same as before.
+
+### Gaps
+- Still not tried on the live WhatsApp page. If the PC sleeps during a round and wakes the same day inside sending hours, the round finishes with the list it loaded before.
+
+---
+
 ## [Unreleased] - 2026-12-22 (f): One customer, latest number; fewer ways to send twice
 
 ### Changed

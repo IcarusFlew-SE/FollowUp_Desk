@@ -28,6 +28,12 @@ box.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   if (p.get('phone') === '111') return;                       // simulates a send that never completes
+  if (p.get('phone') === '333') { document.querySelector('footer').remove(); return; }   // the box vanishes, nothing is sent
+  if (p.get('phone') === '444') {                              // the page redraws the box while sending
+    const f = document.querySelector('footer'); f.remove(); box.innerText = '';
+    setTimeout(() => document.body.appendChild(f), 300);
+    return;
+  }
   fetch('/log', {method: 'POST', body: JSON.stringify({phone: p.get('phone'), text: box.innerText})})
     .then(() => { box.innerText = ''; });
 });
@@ -110,6 +116,16 @@ def test_a_send_that_never_completes_is_uncertain_and_the_draft_is_cleared(sende
     assert result.outcome is Outcome.UNCERTAIN and MockWhatsApp.log == []
     page = sender._page_obj
     assert page.inner_text('footer div[contenteditable="true"]').strip() == ""
+
+
+def test_a_box_that_vanishes_after_enter_is_uncertain_not_sent(sender):
+    """R29a: the box being gone proves nothing (logged out, page replaced); it used to count as sent."""
+    result = sender.send("333", "hello")
+    assert result.outcome is Outcome.UNCERTAIN and MockWhatsApp.log == []
+
+
+def test_a_box_that_is_redrawn_empty_counts_as_sent(sender):
+    assert sender.send("444", "hello").outcome is Outcome.SENT
 
 
 def test_no_internet_before_enter_is_a_definite_failure_not_uncertain(tmp_path):

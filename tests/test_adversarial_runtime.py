@@ -3,6 +3,7 @@ import queue
 import random
 import sqlite3
 import threading
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
@@ -11,6 +12,7 @@ from followup_desk.clock import TOLERANCE, check_clock
 from followup_desk.config import AppConfig
 from followup_desk.controller import Controller, Worker
 from followup_desk.runner import Runner
+from followup_desk.domain import DueState
 from followup_desk.sender import FakeSender, Outcome, SendResult
 from followup_desk.store import Store
 from followup_desk.workbook import Book, load_book
@@ -344,3 +346,43 @@ def test_a_failing_summary_send_is_never_attempted_twice_the_same_day(demo_xlsx)
     with pytest.raises(RuntimeError):
         runner.send_summary(book, evening)
     assert runner.send_summary(book, evening) is False and len(calls) == 1
+
+
+def landlines(demo_xlsx, how_many):
+    """The demo book with the first `how_many` messages of the day going to landlines (different customers' numbers kept apart)."""
+    book = with_settings(load_book(demo_xlsx), batch_size=50)
+    numbers = sorted({c.phone for c in book.customers})[:how_many]
+    return replace(book, customers=tuple(replace(c, phone="60312345678") if c.phone in numbers else c for c in book.customers))
+
+
+def test_failures_on_landlines_do_not_stop_the_round(demo_xlsx, make_runner):
+    """J1: WhatsApp rarely reaches a landline, so its failures say nothing about WhatsApp being broken."""
+    runner, _ = make_runner(FakeSender([SendResult(Outcome.FAILED, "x")] * 6))
+    r = runner.cycle(landlines(demo_xlsx, 99), NOW)
+    assert (r.failed, r.aborted) == (6, None)
+
+
+def test_a_landline_failure_does_not_reset_the_count_of_real_problems(demo_xlsx, make_runner):
+    """J1: mobile, mobile, landline, mobile all fail: that is three real problems in a row."""
+    runner, _ = make_runner(FakeSender([SendResult(Outcome.FAILED, "x")] * 6))
+    book = with_settings(load_book(demo_xlsx), batch_size=50)
+    build, seen = runner._build, []
+
+    def third_is_a_landline(book, item):
+        planned = build(book, item)
+        if planned.due.state is DueState.DUE:
+            seen.append(item)
+            if len(seen) == 3:
+                item = replace(item, customer=replace(item.customer, phone="60312345678"))
+                return replace(planned, due=item)
+        return planned
+    runner._build = third_is_a_landline
+    r = runner.cycle(book, NOW)
+    assert r.failed == 4 and "3 problems in a row" in r.aborted
+
+
+def test_an_unclear_send_to_a_landline_still_counts_as_a_problem(demo_xlsx, make_runner):
+    """The chat opened, so the number was not the trouble."""
+    runner, _ = make_runner(FakeSender([SendResult(Outcome.UNCERTAIN, "x")] * 6))
+    r = runner.cycle(landlines(demo_xlsx, 99), NOW)
+    assert r.uncertain == 3 and r.aborted

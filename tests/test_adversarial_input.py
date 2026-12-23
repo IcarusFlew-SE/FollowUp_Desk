@@ -200,12 +200,48 @@ def test_merged_name_cell_never_messages_the_rows_below_it(tmp_path, make_runner
     assert len(sent(tmp_path, make_runner, book)) == 1
 
 
-def test_question_hidden_and_similarly_named_sheets_are_read_as_customers(tmp_path):
-    """QUESTION: a hidden 'Archive' sheet and a 'FOLLOW UP (old copy)' sheet with the headings are both read."""
-    grid = [["DOC", "NAME", "CONTACT NO"], [COLLECTED, "VISIBLE", "012-3456781"]]
-    old = [["DOC", "NAME", "CONTACT NO"], [COLLECTED, "FROM ARCHIVE", "012-3456782"]]
-    book, _ = raw_book(tmp_path, grid, extra_sheets=[("Archive", old, "hidden"), ("FOLLOW UP (old copy)", old, "visible")])
-    assert sorted(c.name for c in book.customers) == ["FROM ARCHIVE", "FROM ARCHIVE", "VISIBLE"]
+@pytest.mark.parametrize("phone, landline", [
+    ("03-1234 5678", True), ("082-123 456", True), ("+60 4-123 4567", True),
+    ("012-3456789", False), ("011-1234 5678", False), ("+65 6123 4567", False)])
+def test_a_landline_is_kept_but_listed(tmp_path, phone, landline):
+    """J1: a landline can have WhatsApp Business, so it is tried, and the shop is told it will probably fail."""
+    book = book_of(tmp_path, [row(phone=phone)])
+    assert len(book.customers) == 1 and any("landline" in t for t in texts(book, "warning")) is landline
+
+
+PLAIN = ["DOC", "NAME", "CONTACT NO"]
+
+
+@pytest.mark.parametrize("state", ["hidden", "veryHidden"])
+def test_hidden_sheets_are_skipped_and_listed_and_visible_ones_are_read(tmp_path, state):
+    """J3: an old copy the shop hid could message a customer again on an old number. Visible sheets are all read."""
+    grid = [PLAIN, [COLLECTED, "VISIBLE", "012-3456781"]]
+    archive = [PLAIN, [COLLECTED, "FROM ARCHIVE", "012-3456782"], [COLLECTED, "ALSO ARCHIVED", "012-3456784"]]
+    second = [PLAIN, [COLLECTED, "SECOND SHEET", "012-3456783"]]
+    book, _ = raw_book(tmp_path, grid, extra_sheets=[("Archive", archive, state), ("2027", second, "visible")])
+    assert sorted(c.name for c in book.customers) == ["SECOND SHEET", "VISIBLE"]
+    assert any(i.level == "warning" and "'archive'" in i.where and "2 customer row(s)" in i.text for i in book.issues)
+    assert any(i.level == "info" and "sheet1 (1 row), 2027 (1 row)" in i.text for i in book.issues)
+
+
+def test_a_stop_on_a_hidden_sheet_still_stops_the_customer(tmp_path):
+    """J3: skipping a sheet must never bring back somebody who said STOP."""
+    grid = [PLAIN, [COLLECTED, "SAID STOP", "012-3456781"], [COLLECTED, "OTHER", "012-3456782"]]
+    old = [[*PLAIN, "STATUS"], [COLLECTED, "SAID STOP", "012-3456781", "STOP"]]
+    book, _ = raw_book(tmp_path, grid, extra_sheets=[("Archive", old, "hidden")])
+    assert {c.name: c.active for c in book.customers} == {"SAID STOP": False, "OTHER": True}
+
+
+def test_a_hidden_sheet_named_in_the_settings_is_read(tmp_path):
+    grid = [PLAIN, [COLLECTED, "VISIBLE", "012-3456781"]]
+    old = [PLAIN, [COLLECTED, "CHOSEN", "012-3456782"]]
+    book, _ = raw_book(tmp_path, grid, extra_sheets=[("Archive", old, "hidden")], customer_sheet="Archive")
+    assert [c.name for c in book.customers] == ["CHOSEN"]
+
+
+def test_only_hidden_customer_sheets_stops_with_a_plain_message(tmp_path):
+    book, _ = raw_book(tmp_path, [["Notes"]], extra_sheets=[("2026", [PLAIN, [COLLECTED, "A", "012-3456782"]], "hidden")])
+    assert not book.ok and "2026" in book.fatal[0] and "Unhide" in book.fatal[0]
 
 
 def test_excel_error_values_never_become_a_customer_name_or_number(tmp_path):

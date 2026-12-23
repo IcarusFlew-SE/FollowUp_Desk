@@ -328,7 +328,7 @@ LOG_SETTINGS = [
     ["details_col_dob", "DOB", "Heading of the date of birth column in the details file or your customer file (used before the IC number when both are there). Common headings (e.g. DATE OF BIRTH) are also found when this one is missing"],
     ["details_col_gender", "GENDER", "Optional. Heading of the gender column in the details file. Used for Mr./Ms. only when there is no IC number"],
     ["details_col_active", "ACTIVE", "Optional. Heading of the active column in the details file. Rows marked N, No, 0, False or Inactive are not used"],
-    ["customer_sheet", "", "Optional. Blank = read every sheet with the DOC, NAME and CONTACT NO headings. Or type one sheet's name"],
+    ["customer_sheet", "", "Optional. Blank = read every visible sheet with the DOC, NAME and CONTACT NO headings. Or type one sheet's name"],
 ]
 
 LOG_HELP = [

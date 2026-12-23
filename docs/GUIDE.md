@@ -741,7 +741,7 @@ The first ten are on the **Settings** sheet under plain names; the rest are on t
 | `child_item_types` | KID | The word in ITEM TYPE that marks a child's collection when no birth date is known. Several words: separate them with commas. Data check lists every item type and marks the ones that count as a child. |
 | `col_customer_type` | CUSTOMER TYPE | Optional. If you add a column with this heading to the customer file and type ADULT or KID in a row, that decides for the row, whatever the birth date or ITEM TYPE says. Leave the column out if you do not need it. |
 | `future_days_allowed` | 60 | A DOC further ahead than this is treated as a typo. |
-| `customer_sheet` | (blank) | Blank means read every sheet with the right headings. Or type one sheet's name. |
+| `customer_sheet` | (blank) | Blank means read every sheet with the right headings, except hidden ones. Or type one sheet's name. Do not hide last year's sheet while its follow-ups are still to come. |
 | `details_file` | (blank) | Optional. Your customer details (POS) file: its file name if it is in the same folder as FOLLOW UP.xlsx, or its full path. Blank = the file linked in the app (More > Link the customer details (POS) file), if any. This setting wins when both are set. |
 | `details_col_name`, `details_col_phone`, `details_col_ic`, `details_col_dob`, `details_col_gender`, `details_col_active` | ENAME, HANDPHONE, CONTACT, NIDENTITY, DOB, GENDER, ACTIVE | The headings in the details file (the shop's POS export). Several phone headings may be separated by commas; every number is used. Common headings (e.g. NAME, MOBILE, NRIC, DATE OF BIRTH) are found when these are missing. Only one of the IC number and DOB is needed; gender and active are optional. Settings files made before 18 Dec 2026 show NAME, CONTACT NO, IC NO, DOB here: they still read the POS export. |
 
@@ -798,6 +798,8 @@ Start with the banner, or the latest notice in the footer. It always says what t
 | "Cannot verify the PC clock (no internet)" | Reconnect to the internet. Sending starts again by itself. |
 | "The PC clock differs from internet time" | In Windows Settings, open **Time & language** and turn on **Set time automatically**. |
 | "Outside sending hours" | Nothing. This is normal outside 09:00 to 22:00. |
+| "Stopped because the sending hours ended" | Nothing. The rest go out when sending hours start again. |
+| "This sheet is hidden, so its ... customer row(s) get no messages" (Data check) | Nothing, if it is an old copy. If its customers should get messages, right-click any sheet tab in Excel, choose **Unhide**, and save. |
 | "Daily limit of 30 messages reached" | Nothing. The rest go out tomorrow. |
 
 **Anything else**
@@ -876,9 +878,10 @@ Every case below was tested on a copy of the shop's real customer file.
 | Situation | What the app does | What you do |
 |---|---|---|
 | A missing or wrong phone number, or a mistyped date | Skips that row and lists it on Data check. Everyone else is unaffected. | Correct the row. See [Task 4](#task-4-fix-a-row-listed-on-data-check). |
-| A mobile number with a digit too many or too few | Lists a warning on Data check. The message will probably fail. | Check the number with the customer. |
+| A mobile number with a digit too many or too few | Holds that row and lists it on Data check. | Check the number with the customer and correct it. |
 | No internet, or the PC clock is wrong | Sends nothing. The banner says why. | Fix the internet or the clock. |
 | WhatsApp is logged out | Sends nothing, and marks nothing as sent. | Reconnect. See [Task 8](#task-8-reconnect-whatsapp). |
+| A landline number (03-, 04-, 082-...) | Lists a warning on Data check and still tries. WhatsApp will probably not reach it. | Type a mobile number if the customer has one. |
 | A number is not on WhatsApp | Tries 3 times, then lists it on Data check. | Contact the customer another way. |
 | 3 send problems in a row | Pauses sending. | Check the phone, then Turn OFF and ON. |
 | The PC was off for a long time | Puts late messages on the Missed tab. It never sends them unexpectedly. | Optional. See [Task 7](#task-7-send-late-missed-messages). |

@@ -165,13 +165,13 @@ class WhatsAppWebSender:
         if _letters(loaded) != _letters(text):  # e.g. an old draft in the box: never send what we did not write
             return SendResult(Outcome.FAILED, "The chat box held different text than the message")
         box.press("Enter")
-        try:
+        try:                                   # a box that is gone proves nothing: only an empty one means sent
             page.wait_for_function(
-                "sel => { const e = document.querySelector(sel); return !e || e.innerText.trim() === ''; }",
+                "sel => { const e = document.querySelector(sel); return !!e && e.innerText.trim() === ''; }",
                 arg=SELECTORS["compose"], timeout=self.sent_timeout_ms)
         except PlaywrightTimeout:
             self._clear_draft(box)
-            return SendResult(Outcome.UNCERTAIN, "The message was still in the box after sending. Check the chat.")
+            return SendResult(Outcome.UNCERTAIN, "WhatsApp did not show that the message left the box. Check the chat.")
         return SendResult(Outcome.SENT)
 
     @staticmethod

@@ -1,7 +1,7 @@
 # What to tackle: checklist
 
 Everything open, starting with what to do next. Details stay in their own documents (links in brackets);
-tick items here as they close. Last updated 22 Dec 2026.
+tick items here as they close. Last updated 23 Dec 2026.
 
 Legend: **Owner** = done in Excel by the shop owner (always on a backup first). **Dev** = code change. **Both** = needs a
 decision first, then work.
@@ -43,6 +43,7 @@ step. Ask before starting each step. "Objective" numbers are in [DESIGN](DESIGN.
 - [ ] "Start from row..." for follow-ups only (`start_date` already keeps old messages out)
 
 **Done**
+- [x] Four small fixes: R29a false "Sent", R29b closing time, J1 landlines, J3 hidden sheets (23 Dec)
 - [x] Latest number per customer; R23 renamed rules, R25 dates typed too early, R27 kids' name typos (22 Dec)
 - [x] Step 4 simple settings file and shorter Data check; R24, R26, R28 (22 Dec)
 - [x] Step 1 safety fixes R19-R22 and the announcement warning (22 Dec)
@@ -80,7 +81,7 @@ under-18s and 1 check-up after an 18th birthday are gone; 178 kids' check-ups ar
 
 ## 3. Risks, decisions and open work (reviewed 22 Dec)
 
-No code is required before the pilot. Do the real test send first: its result could change the sending code.
+No more code is required before the pilot. Do the real test send next: its result could change the sending code.
 
 **Biggest risks**
 
@@ -99,14 +100,8 @@ No code is required before the pilot. Do the real test send first: its result co
 | D1 | Name, phone or DOC corrected after a send can repeat the message once (W2/W3). Accept? | Accept for the pilot; correct typos the same day |
 | D2 | Are the 5 names on two numbers, with no birth date to prove it, one customer each? | Owner checks once; if not, make the names different |
 | D3 | Kids' wording: parent, teenager or both? | Wording that suits both |
-| D4 | Does the paper consent cover birthday messages, and messages about under-18s? | Confirm before turning birthdays On |
+| D4 | Does the paper consent cover birthday messages, and messages about under-18s? | Confirm under-18s before go-live (kids' check-ups start then), birthdays before turning them On |
 | D5 | Promotions | Small chosen `customer_ids` list only, never All (ban risk) |
-
-**Dev: small fixes before full go-live (not started, awaiting go-ahead)**
-- [ ] R29a False "Sent": typing box disappears mid-send -> must become CHECK THE CHAT (`sender.py`)
-- [ ] J1 Landlines: warn, and do not count their failures toward the 3-in-a-row stop (0 in the file today)
-- [ ] J3 Skip hidden sheets in the customer file and say which sheets were read (0 hidden today)
-- [ ] R29b Stop a round at closing time and midnight, not a few minutes after
 
 **Can wait**
 - After go-live: step 7 above (out-of-date file warning first)
