@@ -7,6 +7,13 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-23: Four small fixes before the pilot
+
+### Fixed
+- R29a: if WhatsApp's message box disappears right after sending, the message is now CHECK THE CHAT instead of Sent.
+
+---
+
 ## [Unreleased] - 2026-12-22 (f): One customer, latest number; fewer ways to send twice
 
 ### Changed
