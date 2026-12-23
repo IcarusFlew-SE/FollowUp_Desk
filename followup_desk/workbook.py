@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Collection, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from openpyxl import load_workbook
@@ -253,12 +253,15 @@ def table(rows: list[list[Any]]) -> tuple[list[str], list[tuple[int, dict[str, A
 
 # ----------------------------------------------------------------------------- loading
 
-def _read_sheets(path: Path) -> dict[str, list[list[Any]]]:
+def _read_sheets(path: Path, hidden: set[str] | None = None) -> dict[str, list[list[Any]]]:
+    """Every sheet, hidden ones too (Rules and Advanced are hidden on purpose); `hidden` collects their names."""
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "data.xlsx"
         shutil.copyfile(path, copy)
         wb = load_workbook(copy, read_only=True, data_only=True)
         try:
+            if hidden is not None:
+                hidden.update(norm_key(ws.title) for ws in wb.worksheets if ws.sheet_state != "visible")
             return {norm_key(ws.title): [list(r) for r in ws.iter_rows(values_only=True)]
                     for ws in wb.worksheets}
         finally:
@@ -316,12 +319,13 @@ def load_book(path: Path | str, today: date | None = None, details_file: str = "
     `details_file`: the customer-details (POS) file linked in the app; the setting details_file wins over it.
     """
     path = Path(path)
-    sheets, failed = _open(path, "data file")
+    hidden: set[str] = set()
+    sheets, failed = _open(path, "data file", lambda p: _read_sheets(p, hidden))
     if failed:
         return failed
     assert sheets is not None
     if is_shop_log(path, sheets):
-        return _load_shop_log(path, sheets, today or date.today(), details_file)
+        return _load_shop_log(path, sheets, today or date.today(), details_file, hidden)
 
     missing = [name for name in ("customers", "messages", "rules", "settings") if name not in sheets]
     if missing:
@@ -525,7 +529,8 @@ def person_key(phone: str, name: str) -> str:
     return "P" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
-def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, linked: str = "") -> Book:
+def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, linked: str = "",
+                   hidden: Collection[str] = ()) -> Book:
     conf_path = settings_file_for(path)
     if not conf_path.exists():
         return Book.failed(f"The messages and settings file '{SETTINGS_FILE_NAME}' was not found next to "
@@ -558,8 +563,8 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
     wanted = (cols["col_date"], cols["col_name"], cols["col_phone"])
     sheet_name = norm_key(opt("customer_sheet"))
     candidates = [sheet_name] if sheet_name else list(sheets)
-    # Every sheet with the headings is read (e.g. a new sheet started for a new year), unless
-    # 'customer_sheet' names one. Each sheet keeps its own heading row.
+    # Every visible sheet with the headings is read (e.g. a new sheet started for a new year), unless
+    # 'customer_sheet' names one. A hidden sheet (e.g. an old copy) only keeps its STOPs. Each sheet keeps its own heading row.
     found = []
     for name in candidates:
         rows = sheets.get(name)
@@ -567,6 +572,11 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
         if index is not None:
             headers = [norm_key(c) if c is not None else "" for c in rows[index]]
             found.append((name, rows, index, headers))
+    put_away = [f for f in found if f[0] in hidden and not sheet_name]
+    if put_away and len(put_away) == len(found):
+        return Book.failed(f"The sheet with your customers ({put_away[0][0]}) is hidden, so nothing is sent. In Excel, "
+                           "right-click any sheet tab, choose Unhide, and save the file.")
+    found = [f for f in found if f not in put_away]
     if not found:
         where = f"the sheet '{opt('customer_sheet')}'" if sheet_name else "any sheet"
         return Book.failed(f"Your customer file has no heading row with {opt('col_date')}, {opt('col_name')} "
@@ -586,7 +596,15 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
         details = _read_details(path.parent, opt, settings.country_code, today, issues, linked)
         for phone, entries in (details or {}).items():
             births.setdefault(phone, []).extend(entries)
+        for name, rows, index, headers in put_away:
+            skipped = _parse_log_rows(rows[index + 1:], index + 2, headers, cols, children, {cols["col_date"]}, settings,
+                                      today, future_days, [], stops=stops)
+            issues.append(Issue("warning", f"Customer file sheet '{name}'",
+                                f"This sheet is hidden, so its {len(skipped):,} customer row(s) get no messages (a STOP on it "
+                                "still counts). If they should, right-click a sheet tab in Excel and choose Unhide"))
+        read: list[str] = []
         for position, (name, rows, index, headers) in enumerate(found):
+            before = len(customers)
             customers += _parse_log_rows(
                 rows[index + 1:], index + 2, headers, cols, children, (date_columns - {BIRTHDAY}) | {cols["col_date"]},
                 settings, today, future_days, issues,
@@ -594,6 +612,9 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
                 row_id_prefix=f"{name}:" if position else "",    # the first sheet keeps its ROW ids
                 due=due, titles={norm_key(c): cell_text(c) for c in rows[index] if c is not None},
                 stops=stops, births=births)
+            count = len(customers) - before
+            read.append(f"{name} ({count:,} row{'' if count == 1 else 's'})")
+        issues.append(Issue("info", "Customer file", "Sheets read: " + ", ".join(read)))
         customers = _stop_whole_person(customers, stops, issues)
         lost = details is None and bool(opt("details_file").strip().strip('"').strip() or linked.strip())
         stopped = _opt_out_phones(conf, settings.country_code)

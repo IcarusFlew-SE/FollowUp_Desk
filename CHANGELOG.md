@@ -12,6 +12,7 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 ### Fixed
 - R29a: if WhatsApp's message box disappears right after sending, the message is now CHECK THE CHAT instead of Sent.
 - R29b: the sending hours and the date are checked before every message, not only when a round starts. A round no longer runs a few minutes past closing, or carries on the next day after the PC slept.
+- J3: hidden sheets in the customer file are skipped, so an old copy cannot message a customer again. Data check lists every sheet read and every one skipped. A STOP on a hidden sheet still counts; a hidden sheet named in `customer_sheet` is still read; if every customer sheet is hidden, the app stops and says how to unhide it. **Last year's sheet must stay visible** until its follow-ups are done.
 
 ---
 
