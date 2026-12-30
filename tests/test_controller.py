@@ -210,3 +210,35 @@ def test_the_app_gives_the_round_a_running_clock(app):
     controller, _, _ = app
     settle(controller, lambda: controller.snapshot is not None)
     assert controller.worker.runner.now_fn is controller.worker.now_fn
+
+
+def test_three_problems_in_a_row_pause_sending_until_turned_off_and_on(app):
+    """A changed WhatsApp page must not use up every customer's three attempts while nobody is looking."""
+    controller, clock, senders = app
+    from followup_desk.sender import Outcome, SendResult
+    settle(controller, lambda: controller.snapshot is not None)
+    senders[0]._results = [SendResult(Outcome.FAILED, "The chat did not open")] * 3
+    controller.toggle()
+    settle(controller, lambda: controller.snapshot.kind == "cycle" and idle(controller))
+    clock.t += 10_000
+    controller.refresh()                                     # F5 must not hide the pause either
+    settle(controller, lambda: controller.snapshot.kind == "refresh")
+    assert not controller.busy and not senders[0].sent
+    level, text = controller.status()
+    assert level == "error" and "3 problems in a row" in text and "OFF and ON" in text
+    controller.toggle()
+    controller.toggle()
+    settle(controller, lambda: len(senders[0].sent) == 5 and idle(controller))
+    assert controller.status()[0] == "ok"
+
+
+def test_a_late_approval_click_does_not_approve_a_file_chosen_afterwards(app):
+    controller, _, _ = app
+    settle(controller, lambda: controller.snapshot is not None)
+    worker, approved = controller.worker, []
+    worker.runner.approve = lambda *_: approved.append(1)
+    for file, count in (("C:/another/file.xlsx", 0), (worker.workbook_path, 1)):
+        controller.snapshot = None
+        worker.submit("approve", file=file)
+        settle(controller, lambda: controller.snapshot is not None)
+        assert len(approved) == count

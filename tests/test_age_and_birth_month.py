@@ -103,7 +103,7 @@ def test_while_the_pos_file_is_unreadable_only_certain_messages_go(tmp_path, mak
     assert sorted((p.due.customer.name, p.due.rule.id) for p in plan.due) == [("SURE", "f1"), ("SURE", "sched_s1"), ("UNSURE", "sched_s1")]
 
     controller = Controller.__new__(Controller)
-    controller.fatal = controller.stuck = controller.cycle_error = None
+    controller.fatal = controller.stuck = controller.cycle_error = controller.paused = None
     controller.enabled = True
     controller.busy, controller.cfg = False, AppConfig(workbook="x", enabled=True)
     controller.snapshot = Snapshot.__new__(Snapshot)

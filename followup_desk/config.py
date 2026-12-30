@@ -6,6 +6,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -59,6 +60,14 @@ class PlainFormatter(logging.Formatter):
         return text
 
 
+class TechnicalFormatter(logging.Formatter):
+    """Tracebacks can quote a cell, or the WhatsApp address with the number and the message: hide those parts."""
+
+    def formatException(self, ei) -> str:
+        text = re.sub(r"(https?://[^\s?]+\?)[^\s\"']*", r"\1***", super().formatException(ei))
+        return re.sub(r"\d(?:[ -]?\d){6,}", "***", text)
+
+
 def setup_logging(folder: Path) -> None:
     """Two files in <folder>/logs: app.log in plain English for the shop, technical.log with full details
     (program errors and their tracebacks) for whoever supports the app."""
@@ -69,7 +78,7 @@ def setup_logging(folder: Path) -> None:
     technical = logging.handlers.RotatingFileHandler(logs / "technical.log", maxBytes=1_000_000, backupCount=3,
                                                      encoding="utf-8")
     technical.setLevel(logging.WARNING)
-    technical.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
+    technical.setFormatter(TechnicalFormatter("%(asctime)s %(levelname)s %(threadName)s %(message)s"))
     root = logging.getLogger("followup")
     root.setLevel(logging.INFO)
     root.addHandler(plain)

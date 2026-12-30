@@ -1,6 +1,6 @@
 # FollowUp Desk: Maintainer Notes
 
-For the developer who installs and supports the app. Current as of 10 Dec 2026.
+For the developer who installs and supports the app. Current as of 30 Dec 2026.
 Why it is built this way: `DESIGN.md`. Readiness and test evidence: `EVALUATION.md`. Open work: `IMPLEMENTATION_PLAN.md`.
 
 ## 1. Where everything is
@@ -61,6 +61,14 @@ For GUI runs set `LOCALAPPDATA` to a scratch folder so the real saved settings s
 
 **Before each release:** full test suite, `pip-audit -r requirements.txt`, `--check` on the shop's file.
 
+**The package for the shop PC** (only committed files; no tests, customer data or private notes, see `export-ignore` in `.gitattributes`):
+
+```
+git archive --format=zip --prefix=followup-desk/ -o dist/FollowUpDesk.zip HEAD
+```
+
+Never copy the working folder itself: it holds the development history, tests and private notes.
+
 ## 3. Known risks and what to do
 
 | Risk | How you notice | What to do |
@@ -71,7 +79,7 @@ For GUI runs set `LOCALAPPDATA` to a scratch folder so the real saved settings s
 | Port 47653 taken by another program | "Already running", but no window open | Restart the PC; long term: lock file (R4) |
 | `state.db` key missing but history present | App says it could not start; `technical.log`: "ledger key is missing" | Restore the newest `backup\state-*.db` as `state.db`. Never delete `state.db` to "fix" it: that resends everything in its window |
 | `state.db` missing but `backup\state-*.db` exists | App refuses to start and names the newest copy | Restore it and set `start_date` to tomorrow before opening the app (GUIDE, "The weekly backup"): sends made after the copy are not in it |
-| Phone/name/DOC corrected after a send | One repeat message | Accepted; staff correct typos the same day |
+| Phone/name/DOC corrected after a send | Message held, listed on Data check (`Runner._corrections`) | None; two details corrected at once can still repeat once |
 
 ## 4. Changing things without code
 

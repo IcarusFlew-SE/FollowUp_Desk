@@ -1,6 +1,6 @@
 # FollowUp Desk: System Review (architecture to daily workflow)
 
-An honest evaluation of the whole system, top to bottom, as of 10 Dec 2026.
+An honest evaluation of the whole system, top to bottom, as of 10 Dec 2026; figures updated 30 Dec.
 Scores: **Strong** (keep as is), **Good** (small polish), **Watch** (a known weak spot).
 Proposed changes are listed once, in `IMPLEMENTATION_PLAN.md` sections 4-5; this document explains why.
 
@@ -13,10 +13,10 @@ The weak spots are outside the code: the unofficial WhatsApp route (ban risk, un
 | Layer | Score | One-line reason |
 |---|---|---|
 | Architecture | Strong | Pure rules, one writer thread, ledger before send; easy to test and reason about |
-| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 493 tests incl. adversarial |
+| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 646 tests incl. adversarial |
 | Input handling (staff typing) | Good | Bad rows skipped and listed; a few judgement calls need owner input (section 6) |
 | Sending (WhatsApp Web) | Watch | Unofficial; live page unproven until the pilot |
-| Security and privacy | Good | Pseudonymous ledger, masked logs; dependency pinning and log scrubbing could be tighter |
+| Security and privacy | Good | Pseudonymous ledger, masked logs; dependency pinning could be tighter |
 | Window (UI) | Good | Clear banner and tabs, empty states, shortcuts; Data check could group by fix |
 | Daily workflow | Good | Near-zero clicks; relies on the owner reading the evening summary |
 | Docs | Good | Rewritten 10 Dec: one purpose per file, history in git |
@@ -34,11 +34,11 @@ controller.py (worker thread, scheduling, watchdog)  <-queue->  gui.py (thin Tki
 - **Ledger first.** `pending` is written before sending, under a unique index. A crash can only lose a message, never duplicate it.
 - **One owner of side effects.** One worker thread holds the browser and the database; the window only reads snapshots.
 - **One seam for WhatsApp.** Everything page-specific is in `SELECTORS`; the paid API would replace only `Sender`.
-- **Three dependencies.** Small attack surface and simple install.
+- **Four dependencies.** Small attack surface and simple install.
 
 **Weak spots**
-- `workbook.py` is ~990 lines and reads two formats (R9). Fine today; split it the next time it changes.
-- No CI or type check (R8). Tests run by hand (~11 min). Risk: a change on Python 3.14 that breaks the 3.11 target.
+- `workbook.py` is ~1,650 lines and reads two formats (R9). Fine today; split it the next time it changes.
+- No CI or type check (R8). Tests run by hand (~3-6 min). Risk: a change on Python 3.14 that breaks the 3.11 target.
 - The watchdog can only report a stuck browser, not restart it (Playwright objects are thread-bound). Correct trade-off; staff must restart.
 
 ## 3. Failsafes, fallbacks and worst cases
@@ -60,7 +60,7 @@ What was attacked on 10 Dec (two adversarial test files, 33 runtime tests and ~1
 | **Impossible phone, `#N/A` name, blank DOC** | Before: accepted or silently skipped. Now: held and listed on Data check | **Fixed** |
 | WhatsApp invalid-number popup on the real page | Assumed to time out as "not sent" | Unproven until pilot |
 
-Accepted residual risks: a corrected phone/name/DOC can repeat one message (W2/W3); a lost `state.db` without backup can repeat
+Accepted residual risks: correcting two of phone/name/DOC at once can repeat one message (W2/W3; one correction is held since 26 Dec); a lost `state.db` without backup can repeat
 messages still inside their window (W10).
 
 ## 4. UI / UX
@@ -72,7 +72,7 @@ first-day approval so nothing goes out unseen; "It WAS / was NOT sent" only enab
 **Polish worth doing (small):**
 - Done 10 Dec: banner shows the last check time (E3); test asks first with the masked number (E2); daily summary on the Activity tab (E1).
 - Data check: group identical problems ("5 rows: phone missing") so 1,000+ row files are not a wall of red (E4).
-- Button names differ slightly: "Open Customer Info File" (toolbar) vs "Open Customer File" (Data check). Pick one.
+- Done 26 Dec: both buttons that open the customer file are called "Open Customer Info File".
 
 **Not recommended:** an in-app message editor or settings form. Excel is what staff already know, and a second editor doubles the support load.
 

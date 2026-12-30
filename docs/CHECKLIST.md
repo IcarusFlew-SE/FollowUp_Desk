@@ -1,7 +1,7 @@
 # What to tackle: checklist
 
 Everything open, starting with what to do next. Details stay in their own documents (links in brackets);
-tick items here as they close. Last updated 23 Dec 2026.
+tick items here as they close. Last updated 30 Dec 2026.
 
 Legend: **Owner** = done in Excel by the shop owner (always on a backup first). **Dev** = code change. **Both** = needs a
 decision first, then work.
@@ -12,12 +12,10 @@ This is the only ordered list; other documents point here. One branch, one commi
 step. Ask before starting each step. "Objective" numbers are in [DESIGN](DESIGN.md) section 1.
 
 **Any time, no code needed (do these now, side by side)**
-- [ ] **Owner + installer:** test real sending on the shop PC: update the app, run `install.bat` again (one new
+- [ ] **Owner + installer:** test real sending on the shop PC: update the app from the package ([MAINTAINER](MAINTAINER.md) section 2), run `install.bat` again (one new
       component, needs internet), connect the business number, fill in **Owner's WhatsApp number** on the Settings sheet, then
       "Send me a test" ([GUIDE](GUIDE.md)). Leave automatic sending OFF. This is the biggest unknown (objective 1)
-- [ ] **Owner:** enter the missing October to December collections (Oct 11, Nov 0, Dec 1 in the shop's file, while the
-      POS gained 127 customers). Until then no 14-day follow-up is due after go-live. It only reaches collections from
-      14 days before `start_date`, or later
+- [x] Collections in the shop's file stay as they are (owner, 26 Dec). 14-day follow-ups start with the next ones entered
 
 **Step 5. Owner setup (Excel, on a backup first)**
 - [ ] `start_date` = go-live date
@@ -25,11 +23,10 @@ step. Ask before starting each step. "Objective" numbers are in [DESIGN](DESIGN.
 - [ ] Review the new settings file, then copy it to the shop PC together with the updated app
 - [ ] Birthday messages stay **Off** for now (owner, 22 Dec). Turn On after the pilot: about 1,100 messages a year, on
       top of about 540 follow-ups
-- [ ] Check the 5 names listed as being on two numbers: same customer? If not, make the names different
-- [ ] Correct the 8 phone numbers with a digit too many or too few (Data check, Must fix): they are held now
+- [x] The 5 names on two numbers are intended: one customer each (owner, 26 Dec)
+- [x] The 8 phone numbers with a wrong digit count stay as they are (owner, 26 Dec): the app holds those rows
 - [ ] Fill in the owner's WhatsApp number on the Settings sheet
-- [ ] Approve the wording of the birthday message and both kids' messages (they may now reach a teenager directly; the
-      shop's own wording is kept by the upgrade, the new default wording suits both)
+- [ ] Approve the wording of the birthday message before turning birthdays On (the kids' wording is settled)
 - [ ] Link the POS export (More > Link the customer details (POS) file); always export to the same folder and name.
       Read the Data check counts
 
@@ -43,6 +40,9 @@ step. Ask before starting each step. "Objective" numbers are in [DESIGN](DESIGN.
 - [ ] "Start from row..." for follow-ups only (`start_date` already keeps old messages out)
 
 **Done**
+- [x] Readiness audit: sending pauses after 3 problems, approval per customer file, demo opened twice, setup guide corrected (30 Dec)
+- [x] Housekeeping and security check: R15 log scrubbing, no temporary copies of the customer files (26 Dec)
+- [x] D1 corrections are held, not repeated; D5 promotions to the latest customers (26 Dec)
 - [x] Four small fixes: R29a false "Sent", R29b closing time, J1 landlines, J3 hidden sheets (23 Dec)
 - [x] Latest number per customer; R23 renamed rules, R25 dates typed too early, R27 kids' name typos (22 Dec)
 - [x] Step 4 simple settings file and shorter Data check; R24, R26, R28 (22 Dec)
@@ -77,9 +77,9 @@ follow-up to come. Nobody typed KID is 18 or over. About 270 people have no birt
 under-18s and 1 check-up after an 18th birthday are gone; 178 kids' check-ups are added. Busiest day: 19.
 
 **To confirm**
-- [ ] The owner approves the kids' wording for a teenager or a parent (step 5)
+- [x] The kids' wording stays as the shop wrote it (owner, 26 Dec)
 
-## 3. Risks, decisions and open work (reviewed 22 Dec)
+## 3. Risks, decisions and open work (reviewed 30 Dec)
 
 No more code is required before the pilot. Do the real test send next: its result could change the sending code.
 
@@ -89,24 +89,26 @@ No more code is required before the pilot. Do the real test send next: its resul
 |---|---|
 | Real WhatsApp sending never tested | "Send me a test" on the shop PC; if it fails, everything else waits |
 | WhatsApp can block the number (unofficial method) | Owner accepted it (C8); get it in writing, use a separate number if possible |
-| Oct-Dec collections missing: almost no 14-day follow-ups due | Owner enters them before go-live |
+| Message shown as Sent while WhatsApp still holds it (internet drops at that moment, R32) | Pilot P6: look for a tick, not a clock, in WhatsApp Web |
 | STOP replies are handled by hand | Staff add the number to the Opt-out sheet the same day |
 | PC off longer than 10 days (1st follow-up) or 14 (the others) | Messages go to Missed; the daily summary shows the PC was off |
 
-**Decisions (owner; none answered yet)**
+**Decisions (owner, all answered 26 Dec)**
 
-| # | Question | Advice |
+| # | Question | Decision |
 |---|---|---|
-| D1 | Name, phone or DOC corrected after a send can repeat the message once (W2/W3). Accept? | Accept for the pilot; correct typos the same day |
-| D2 | Are the 5 names on two numbers, with no birth date to prove it, one customer each? | Owner checks once; if not, make the names different |
-| D3 | Kids' wording: parent, teenager or both? | Wording that suits both |
-| D4 | Does the paper consent cover birthday messages, and messages about under-18s? | Confirm under-18s before go-live (kids' check-ups start then), birthdays before turning them On |
-| D5 | Promotions | Small chosen `customer_ids` list only, never All (ban risk) |
+| D1 | Name, phone or DOC corrected after a send | Never sent again: held and listed on Data check (built) |
+| D2 | The 5 names on two numbers, with no birth date to prove it | Intended: one customer each, latest number |
+| D3 | Kids' wording | The shop's own wording stays |
+| D4 | Consent for under-18s | Yes, a parent or guardian agreed on the form. Kids' check-ups stay On. 18 or over = adult, under 18 = child |
+| D5 | Promotions | To a large number of the latest customers, never to all: `latest 300` on the Scheduled sheet (built) |
+
+The shop's files stay as they are: the data in them is intended.
 
 **Can wait**
 - After go-live: step 7 above (out-of-date file warning first)
 - Nice to have: E4 Data check grouped by fix, E7 weekly backup reminder, J5 duplicate settings, J6 negative offsets, J7 very long messages
-- Upkeep: R8/E9 CI on Python 3.11, R14 hashed dependencies; low: R4/E8, R5, R6, R9, R15, R16, rest of R29
+- Upkeep: R8/E9 CI on Python 3.11, R14 hashed dependencies; low: R4/E8, R5, R6, R9, R16, rest of R29
 - Ideas: match POS names on `cname` too; read .csv POS exports
 - Only if the number is blocked: E10 official Cloud API
 

@@ -630,7 +630,8 @@ def fails_with(error):
 ])
 def test_a_pos_file_that_cannot_be_reached_stops_birthdays_and_pauses_follow_ups(tmp_path, make_runner, monkeypatch, error, says):
     path, pos = xls_setup(tmp_path, old_xls(XLS_ROWS))
-    monkeypatch.setattr(type(pos), "read_bytes", fails_with(error))
+    read = type(pos).read_bytes                        # only the POS file fails: the customer file is read the same way
+    monkeypatch.setattr(type(pos), "read_bytes", lambda p: fails_with(error)() if p == pos else read(p))
     sender = FakeSender()
     runner, _ = make_runner(sender)
     book = load_book(path, TODAY, details_file=str(pos))

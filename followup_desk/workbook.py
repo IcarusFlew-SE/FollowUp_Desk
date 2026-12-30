@@ -11,8 +11,6 @@ import io
 import math
 import os
 import re
-import shutil
-import tempfile
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -260,17 +258,15 @@ def table(rows: list[list[Any]]) -> tuple[list[str], list[tuple[int, dict[str, A
 
 def _read_sheets(path: Path, hidden: set[str] | None = None) -> dict[str, list[list[Any]]]:
     """Every sheet, hidden ones too (Rules and Advanced are hidden on purpose); `hidden` collects their names."""
-    with tempfile.TemporaryDirectory() as tmp:
-        copy = Path(tmp) / "data.xlsx"
-        shutil.copyfile(path, copy)
-        wb = load_workbook(copy, read_only=True, data_only=True)
-        try:
-            if hidden is not None:
-                hidden.update(norm_key(ws.title) for ws in wb.worksheets if ws.sheet_state != "visible")
-            return {norm_key(ws.title): [list(r) for r in ws.iter_rows(values_only=True)]
-                    for ws in wb.worksheets}
-        finally:
-            wb.close()
+    data = io.BytesIO(Path(path).read_bytes())            # in memory: a temp copy could stay on disk after a power cut
+    wb = load_workbook(data, read_only=True, data_only=True)
+    try:
+        if hidden is not None:
+            hidden.update(norm_key(ws.title) for ws in wb.worksheets if ws.sheet_state != "visible")
+        return {norm_key(ws.title): [list(r) for r in ws.iter_rows(values_only=True)]
+                for ws in wb.worksheets}
+    finally:
+        wb.close()
 
 
 def _read_details_sheets(path: Path) -> dict[str, list[list[Any]]]:
@@ -1358,16 +1354,15 @@ def _parse_scheduled_sheet(rows: list[list[Any]] | None, messages: Mapping[str, 
         issues.append(Issue("error", "Scheduled sheet",
                             f"missing column(s): {', '.join(absent)}; scheduled messages are off"))
         return []
-    known = {c.id for c in customers}
     seen: set[str] = set()
     out: list[Scheduled] = []
     for number, rec in records:
-        item = _parse_scheduled(number, rec, messages, known, settings, seen, issues)
+        item = _parse_scheduled(number, rec, messages, customers, settings, seen, issues)
         if item is not None:
             out.append(item)
             people = len({c.key for c in customers if c.eligible
                           and c.in_audience(item.audience, item.send_on)
-                          and (not item.customer_ids or c.id in item.customer_ids)})
+                          and item.includes(c)})
             most = settings.max_per_day * (item.grace_days + 1)
             if people > most:
                 issues.append(Issue("warning", f"Scheduled row {number} ({item.id})",
@@ -1378,7 +1373,7 @@ def _parse_scheduled_sheet(rows: list[list[Any]] | None, messages: Mapping[str, 
     return out
 
 
-def _parse_scheduled(number: int, rec: dict[str, Any], messages: Mapping[str, str], known_customers: set[str],
+def _parse_scheduled(number: int, rec: dict[str, Any], messages: Mapping[str, str], customers: list[Customer],
                      settings: Settings, seen: set[str], issues: list[Issue]) -> Scheduled | None:
     where = f"Scheduled row {number}"
     item_id = norm_key(rec.get("id", ""))
@@ -1417,15 +1412,39 @@ def _parse_scheduled(number: int, rec: dict[str, Any], messages: Mapping[str, st
     if message not in messages:
         problems.append(f"message '{message}' was not found (or has errors)")
     grace = _int(rec.get("grace_days"), 3, 0, 365, "grace_days", problems)
-    wanted = frozenset(p for p in re.split(r"[,;\s]+", cell_text(rec.get("customer_ids"))) if p)
+    who = cell_text(rec.get("customer_ids")).strip()
+    count = re.fullmatch(r"latest\s+([1-9]\d*)", who, re.IGNORECASE)
+    if who.lower().startswith("latest") and not count:
+        problems.append("to send to your latest customers, type only the word latest and how many in 'customer_ids', "
+                        "for example: latest 300")
+    wanted = frozenset() if count else frozenset(p for p in re.split(r"[,;\s]+", who) if p)
     if problems or audience is None or send_on is None:
         issues.append(Issue("error", where, "; ".join(problems) + "; this row is off"))
         return None
-    unknown = sorted(wanted - known_customers)
+    latest = None
+    if count:
+        latest = _latest_customers(customers, norm_key(settings.extra.get("col_date") or LOG_COLUMN_DEFAULTS["col_date"]),
+                                   int(count[1]), audience, send_on)
+        if not latest:
+            issues.append(Issue("warning", where, f"no customers with a collection date up to {send_on:%d %b %Y} were found, "
+                                                  "so nobody gets this message"))
+    unknown = sorted(wanted - {c.id for c in customers})
     if unknown:
         issues.append(Issue("warning", where, "customer_ids not found (or skipped): " + ", ".join(unknown)))
     return Scheduled(item_id, cell_text(rec.get("name")) or item_id, audience, send_on, send_at, grace,
-                     message, wanted)
+                     message, wanted, latest)
+
+
+def _latest_customers(customers: list[Customer], doc_col: str, count: int, audience: Audience, on: date) -> frozenset[str]:
+    """Every identity of the `count` customers with the newest collections up to `on`. The group is fixed on that date and
+    counts stopped customers too, so it does not take in more people while the message is going out."""
+    newest: dict[frozenset[str], date] = {}
+    for c in customers:
+        doc = c.dates.get(doc_col)
+        if doc is not None and doc <= on and c.in_audience(audience, on):
+            person = frozenset(c.people or (c.key,))
+            newest[person] = max(doc, newest.get(person, doc))
+    return frozenset().union(*sorted(newest, key=lambda p: (newest[p], min(p)), reverse=True)[:count])
 
 
 def parse_settings(records: list[tuple[int, dict[str, Any]]]) -> tuple[Settings | None, list[str]]:

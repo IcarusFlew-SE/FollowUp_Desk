@@ -133,7 +133,9 @@ class Worker(threading.Thread):
             log.warning("Today's copy of the send history could not be saved; sending carries on.", exc_info=True)
 
     def _load(self):
-        return load_book(self.workbook_path, details_file=self.details_file)
+        path = self.workbook_path              # read once: the window can change it at any moment
+        self.runner.file = path  # type: ignore[union-attr]
+        return load_book(path, details_file=self.details_file)
 
     def _do_refresh(self) -> None:
         self._publish("refresh", self._load())
@@ -180,9 +182,9 @@ class Worker(threading.Thread):
         self.store.resolve(row_id, was_sent, self.now_fn())  # type: ignore[union-attr]
         self._do_refresh()
 
-    def _do_approve(self) -> None:
+    def _do_approve(self, file: str) -> None:
         book = self._load()
-        if book.ok and book.settings is not None:
+        if book.ok and book.settings is not None and self.runner.file == file:  # type: ignore[union-attr]
             self.runner.approve(book, self.now_fn())  # type: ignore[union-attr]
             log.info("Today's messages were approved by the shop.")
         self._publish("refresh", book)
@@ -238,6 +240,7 @@ class Controller:
         self.busy = False
         self.fatal: str | None = None
         self.cycle_error: str | None = None     # the last check failed: the banner stays red until one succeeds
+        self.paused: str | None = None          # several problems in a row: no checks until turned OFF and ON
         self.snapshot: Snapshot | None = None
         self.notices: list[str] = []
         self._stop: threading.Event | None = None
@@ -282,6 +285,7 @@ class Controller:
         if not self.cfg.workbook:
             return False
         self.enabled = not self.enabled
+        self.paused = None
         if self.enabled:
             self._next_run = 0.0
             self.worker.submit("warmup")
@@ -302,7 +306,7 @@ class Controller:
 
     def approve(self) -> None:
         """First day: the shop has checked Due now. Sending starts at once."""
-        self.worker.submit("approve")
+        self.worker.submit("approve", file=self.cfg.workbook)
         self._next_run = 0.0
 
     def test_send(self, text: str) -> None:
@@ -323,6 +327,8 @@ class Controller:
             changed = True
             if kind == "snapshot":
                 self.snapshot = payload
+                if payload.report and payload.report.tripped:
+                    self.paused = payload.report.aborted
             elif kind == "cycle_done":
                 if self.stuck:
                     log.info("The slow check has finished; the app is running normally again.")
@@ -339,7 +345,7 @@ class Controller:
             self.stuck = changed = True
             log.warning("A check has been running for over %d minutes; WhatsApp or Edge may be stuck. "
                         "Close the app and open it again.", self._stuck_after() // 60)
-        if self.enabled and not self.busy and not self.fatal and self._clock() >= self._next_run:
+        if self.enabled and not self.busy and not self.fatal and not self.paused and self._clock() >= self._next_run:
             self._request_cycle()
             changed = True
         return changed
@@ -379,6 +385,8 @@ class Controller:
             return "error", snap.error
         if not self.enabled:
             return "off", "OFF. Nothing will be sent."
+        if self.paused:
+            return "error", self.paused
         if self.cycle_error:
             return "error", self.cycle_error
         if self.busy:

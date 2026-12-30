@@ -1,7 +1,7 @@
 # FollowUp Desk: Plan and Open Work
 
 The pilot steps, the engineering register and the backlog. **What to do next, in order: `CHECKLIST.md` section 1.**
-Current as of 22 Dec 2026.
+Current as of 30 Dec 2026.
 History of how the plan got here (phases 1-3, owner answers, add-ons A1-A9, numbers N1-N5): `CHANGELOG.md` and git history.
 
 ## 1. Where things stand
@@ -20,7 +20,7 @@ History of how the plan got here (phases 1-3, owner answers, add-ons A1-A9, numb
 | P3 | Owner | Messages & Settings: shop name, wording, `start_date`, `shop_phone` | Banner shows no settings error |
 | P4 | Owner | Fix or accept the rows on **Data check** | Only expected lines remain |
 | P5 | Installer | `--check` for a few dates (see `MAINTAINER.md`) | Due lists match what the shop expects |
-| P6 | Installer | Connect the shop's business number (QR). **Send me a test** to the owner's number (`shop_phone`), then one test row with your own number, DOC 14 days ago | Arrives once, emoji intact, nobody clicking |
+| P6 | Installer | Connect the shop's business number (QR). **Send me a test** to the owner's number (`shop_phone`), then one test row with your own number, DOC 14 days ago | Arrives once, emoji intact, after one click on Approve. In WhatsApp Web the message shows a tick, not a clock, before the app opens the next chat |
 | P7 | Installer | Restart the PC | App comes back ON; test row not sent again |
 | P8 | Shop | Delete test row; watch Activity 1-3 days; check the evening summary on the owner's phone and on the Activity tab | No duplicates; no open CHECK THE CHAT lines |
 
@@ -33,8 +33,8 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 
 | # | Situation | What happens | Who closes the gap |
 |---|---|---|---|
-| W2/W3 | Phone, name or DOC corrected after a send | Seen as a new person; may repeat once inside its window | Staff: correct typos the same day |
-| W5 | A child's row lacks `KID` in ITEM TYPE | Adult wording to that number; Data check warns when the same person is child and adult | Staff typing, or the optional `CUSTOMER TYPE` column (ADULT / KID) |
+| W2/W3 | Phone, name or DOC corrected after a send | Held and listed, not repeated (26 Dec). Two details corrected at once can still repeat once | Staff: correct one detail at a time |
+| W5 | A child's row lacks `KID` in ITEM TYPE and no birth date is known | Adult wording to that number; Data check warns when the same person is child and adult | Staff typing, or the optional `CUSTOMER TYPE` column (ADULT / KID) |
 | W6 | Customer replies STOP | Nothing automatic | Staff type the number on the Opt-out sheet the same day |
 | W10 | `state.db` lost | Could repeat messages inside their window | Daily copies (7) + weekly backup; app refuses to start if the key is missing |
 | W11 | PC off for days | Catches up within the late allowance, then Missed | Power plan "never sleep"; evening summary shows it |
@@ -51,8 +51,8 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R5 | Require `start_date` for the shop's file | Open, Low (pilot P3 sets it) |
 | R6 | Settings should beat customer columns in `{placeholders}` | Open, Low |
 | R7 | Guessed-country numbers | **Done** (held until typed with `0`/`+`) |
-| R8 | CI, ruff, mypy, run tests on Python 3.11 | Open, Medium |
-| R9 | Split shop-log reader out of `workbook.py` (~990 lines) | Open, Low |
+| R8 | CI, ruff, mypy (tests passed on Python 3.11 by hand, 30 Dec) | Open, Low |
+| R9 | Split shop-log reader out of `workbook.py` (~1,650 lines) | Open, Low |
 | R10 | Doc drift | **Done** 10 Dec (this rewrite) |
 | R11 | Stale draft in chat box could be sent | **Done** 10 Dec (box text must match) |
 | R12 | Lost ledger key silently resent everything | **Done** 10 Dec (app refuses to start; restore backup) |
@@ -61,7 +61,7 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R17 | Unreadable Opt-out sheet still let opted-out people be messaged | **Done** 10 Dec (nobody is messaged until fixed) |
 | R18 | Impossible phone lengths, `#N/A` / invisible names, blank DOC passed silently | **Done** 10 Dec (held or listed on Data check) |
 | R14 | Transitive dependencies not pinned or hashed | Open, Medium: `pip-compile --generate-hashes`, install with `--require-hashes` |
-| R15 | Tracebacks in `technical.log` may quote a cell value or URL | Open, Low: scrub long digit runs |
+| R15 | Tracebacks in `technical.log` may quote a cell value or URL | **Done** 26 Dec: long numbers and web-address details removed; a name inside an error can remain |
 | R16 | Legacy ledger (no key) stores an unsalted-hash person id | Open, Low: only for databases from before the key existed; re-key once if any exist |
 | R19 | STATUS opt-out applies to one row, not the person: a second row of the same person (other DOC) is still messaged | **Done** 22 Dec (a STOP covers the person's rows, their number, and the same name on other numbers) |
 | R20 | Opt-out sheet named `Optout`/`OptOuts` is silently ignored (only `Opt-out`/`Opt out` match) | **Done** 22 Dec (common spellings recognised; no such sheet = nobody is messaged) |
@@ -73,7 +73,10 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R26 | A Malaysian mobile with the wrong digit count is held and listed (landlines are still accepted) | **Done** 22 Dec |
 | R27 | Kids with a name typo on one number and DOC got each check-up twice | **Done** 22 Dec: merged like adults, unless their known birth dates differ (brother and sister) |
 | R28 | Part names (MOHD, NUR, SITI...) are greeted with the full name | **Done** 22 Dec |
-| R29 | Smaller audit items (**done** 23 Dec: round crossing 22:00 or midnight; message box vanishing counted as SENT). Left: non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; customer-file temp copy left in `%TEMP%` after a hard kill; port 47653 held by another program reads as "already running" | Open, Low |
+| R30 | 3 problems in a row stopped only that round: the app tried again every 5 minutes and gave up on every due customer | **Done** 30 Dec (paused until turned OFF and ON) |
+| R31 | A real test from a test file switched off the first-day approval for the shop's own file | **Done** 30 Dec (each customer file is approved) |
+| R32 | "Sent" means the message left the box. If the internet drops at that moment WhatsApp may still hold it (clock icon) | Open, Medium: check in pilot P6; needs the live page to build a reliable test |
+| R29 | Smaller audit items (**done** 23 Dec: round crossing 22:00 or midnight; message box vanishing counted as SENT; **done** 26 Dec: customer-file temp copy left in `%TEMP%` after a hard kill). Left: non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; port 47653 held by another program reads as "already running" | Open, Low |
 
 ## 5. Enhancements backlog (none started; each is optional, owner picks)
 

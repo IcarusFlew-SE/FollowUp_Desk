@@ -64,15 +64,7 @@ def check(path: Path, on: str | None, details: str = "") -> int:
 
 
 def run(demo: bool) -> int:
-    folder = data_dir()
-    if demo:
-        folder = folder / "demo"
-        shutil.rmtree(folder, ignore_errors=True)       # a demo always starts fresh
-        folder.mkdir(parents=True)
-    setup_logging(folder)
-    log.info("Opening FollowUp Desk%s.", " DEMO (made-up customers, nothing is really sent)" if demo else "")
-
-    lock = socket.socket()
+    lock = socket.socket()                              # first: a second demo must not clear the running one's files
     try:
         lock.bind(("127.0.0.1", LOCK_PORT))
     except OSError:
@@ -82,6 +74,14 @@ def run(demo: bool) -> int:
         root.withdraw()
         messagebox.showinfo("FollowUp Desk", "FollowUp Desk is already running on this PC.")
         return 0
+
+    folder = data_dir()
+    if demo:
+        folder = folder / "demo"
+        shutil.rmtree(folder, ignore_errors=True)       # a demo always starts fresh
+        folder.mkdir(parents=True)
+    setup_logging(folder)
+    log.info("Opening FollowUp Desk%s.", " DEMO (made-up customers, nothing is really sent)" if demo else "")
 
     if demo:
         cfg = AppConfig(workbook=str(build_workbook(folder / "Demo Data.xlsx", demo=True)))

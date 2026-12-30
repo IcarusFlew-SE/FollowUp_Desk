@@ -19,10 +19,11 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from .clock import check_clock
-from .domain import Due, DueState, Kind, MissingValue, When, evaluate, evaluate_scheduled, mask_phone, render
+from .domain import (YEARLY_RULES, Customer, Due, DueState, Kind, MissingValue, When, evaluate, evaluate_scheduled,
+                     mask_phone, render)
 from .sender import Outcome, SendResult, Sender
 from .store import Store
-from .workbook import Book, malaysian_landline, normalize_phone
+from .workbook import Book, malaysian_landline, normalize_phone, spelled
 
 log = logging.getLogger("followup")
 
@@ -30,6 +31,7 @@ _OUTCOME_WORDS = {Outcome.SENT: "Sent", Outcome.FAILED: "NOT sent",
                   Outcome.UNCERTAIN: "CHECK THE CHAT, not sure it was sent"}
 MAX_ATTEMPTS = 3  # a message that failed this many times is given up on (and shown to the client)
 BREAKER = 3        # consecutive failures that stop a cycle
+SAME_VISIT = timedelta(days=60)   # a DOC moved by up to this much, with the old one gone from the file, is a correction
 MONTH_MIN = 5      # birthday-month messages are spread over the days left, but at least this many a day
 
 
@@ -56,6 +58,7 @@ class Plan:
     missed: list[Planned] = field(default_factory=list)    # window passed; client decides
     problems: list[Planned] = field(default_factory=list)  # cannot be built (e.g. empty field)
     gave_up: list[Due] = field(default_factory=list)       # failed MAX_ATTEMPTS times
+    held: list[Due] = field(default_factory=list)          # already sent before a name, number or DOC was corrected
     later: list[Planned] = field(default_factory=list)     # birthday-month messages kept for later this month
 
 
@@ -68,6 +71,7 @@ class CycleReport:
     failed: int = 0
     uncertain: int = 0
     waiting: int = 0             # due, but left for a later cycle (cap / batch size)
+    tripped: bool = False        # aborted by BREAKER: no more rounds until staff turn the app OFF and ON
 
     def summary(self) -> str:
         if self.blocked:
@@ -124,6 +128,7 @@ class Runner:
         self.first_day_approval = first_day_approval     # the real app: True; tests and the demo: False
         self.now_fn = now_fn         # the time during a round; None: the round's start time throughout (tests)
         self.sleep = sleep
+        self.file = ""               # the customer file in use: each file needs its own first-day approval
         self.rng = rng or random.Random()
 
     # -- planning (no side effects except recording the first-run date) ---------------------
@@ -134,6 +139,7 @@ class Runner:
         today = local.date()
         start = s.start_date or self.store.baseline(today)
         blocked, failures = self._blocked(book)
+        corrected = self._corrections(book)
         plan = Plan(today)
         items = (evaluate(book.customers, book.rules, today, start, s.missed_visible_days)
                  + evaluate_scheduled(book.customers, book.scheduled, local, start, s.missed_visible_days))
@@ -144,6 +150,9 @@ class Runner:
             if keys & blocked or keys & seen:
                 continue                       # already sent / in flight / needs checking, or the
             seen |= keys                       # same person on another row (e.g. repeated order rows)
+            if corrected(item):
+                plan.held.append(item)
+                continue
             if failures[(ledger, item.rule.id, item.period_key)] >= MAX_ATTEMPTS:
                 plan.gave_up.append(item)
                 continue
@@ -177,8 +186,56 @@ class Runner:
         The ledger holds one row per (customer, rule id, period). A message counts as already sent when ANY rule
         of its series was sent (even a switched-off one), e.g. the adult wording before ITEM TYPE became KID."""
         blocked_rows, failures = self.store.state()
+        series_of = self._series_of(book)
+        return {(c, s, p) for c, r, p in blocked_rows for s in series_of(r)}, failures
+
+    def _series_of(self, book: Book) -> Callable[[str], set[str]]:
         now, before = self._series(book), self._saved_series()     # both: a deleted or edited Rules row still counts
-        return {(c, s, p) for c, r, p in blocked_rows for s in (now.get(r, before.get(r, r)), before.get(r, r))}, failures
+        return lambda rule: {now.get(rule, before.get(rule, rule)), before.get(rule, rule)}
+
+    def _corrections(self, book: Book) -> Callable[[Due], bool]:
+        """Tells whether a message was already sent before the shop corrected the customer's name, number or DOC, which
+        makes them look like somebody new. Only a sent message whose own row is gone from the file counts, so relatives on
+        one number and real second collections are never held. Two details corrected at once are not recognised."""
+        claimed = self.store.claimed()
+        if not claimed:
+            return lambda item: False
+        columns = {r.date_column for r in book.rules if r.when is When.EVERY_TIME}
+        here: set[tuple[str, str]] = set()                 # (customer, '' or DOC) still in the file
+        for c in book.customers:
+            days = {"", *(c.dates[k].isoformat() for k in columns if k in c.dates)}
+            here |= {(self.store.ledger_id(k), d) for k in {c.key, *c.people, *c.yearly_people} for d in days}
+        dated = {r.id for r in book.rules if r.when is When.EVERY_TIME}
+        series_of = self._series_of(book)
+        names: set[tuple[str, str, str]] = set()
+        phones: set[tuple[str, str, str]] = set()
+        visits: dict[tuple[str, str], list[date]] = {}
+        for row in claimed:
+            rule, period = row["rule_id"], row["period_key"]
+            if (row["customer_id"], period if rule in dated else "") in here:
+                continue
+            for series in series_of(rule):
+                names.add((row["name_tag"], series, period))
+                phones.add((row["phone_tag"], series, period))
+                if rule in dated and len(period) == 10:    # not a period from before the rule's type was changed
+                    visits.setdefault((row["customer_id"], series), []).append(date.fromisoformat(period))
+
+        def corrected(item: Due) -> bool:
+            series, period = item.rule.ledger_series, item.period_key
+            name, phone = self._tags(item.customer)
+            if name and (name, series, period) in names:
+                return True
+            if item.rule.when in YEARLY_RULES:             # relatives share a number, and each has a birthday
+                return False
+            if phone and (phone, series, period) in phones:
+                return True
+            return item.rule.when is When.EVERY_TIME and any(
+                abs(date.fromisoformat(period) - old) <= SAME_VISIT
+                for k in item.known_as for old in visits.get((self.store.ledger_id(k), series), ()))
+        return corrected
+
+    def _tags(self, customer: Customer) -> tuple[str, str]:
+        return self.store.tag("name", spelled(customer.name)), self.store.tag("phone", customer.phone)
 
     @staticmethod
     def _series(book: Book) -> dict[str, str]:
@@ -210,6 +267,7 @@ class Runner:
         today = now_utc.astimezone(zone).date()
         start = s.start_date or self.store.baseline(today)
         blocked, _ = self._blocked(book)
+        corrected = self._corrections(book)
         out: list[tuple[date, Planned]] = []
         seen: set[tuple[str, str, str]] = set()
         for n in range(1, days + 1):
@@ -220,7 +278,7 @@ class Runner:
                       if d.due_date == day]
             for item in sorted(items, key=_order):
                 keys = self._keys(item)
-                if keys & blocked or keys & seen:
+                if keys & blocked or keys & seen or corrected(item):
                     continue
                 seen |= keys
                 planned = self._build(book, item)
@@ -241,17 +299,20 @@ class Runner:
 
     # -- first-day approval (N1) and the shop's own number (N2, N4) ---------------------------
     def approval_needed(self, book: Book, now_utc: datetime) -> bool:
-        """Until the first message has really been sent, each day's sending waits for a click on 'Approve'."""
+        """Until the first message has really been sent, each day's sending waits for a click on 'Approve'. Another
+        customer file asks again: a test sent from a test file must not approve the shop's own file."""
         s = book.settings
         if not self.first_day_approval or s is None or is_no(s.extra.get("approve_first_day", "yes")):
             return False
         day = now_utc.astimezone(ZoneInfo(s.timezone)).date().isoformat()
-        return not self.store.has_sent() and self.store.meta("approved_day") != day
+        return (self.store.meta("approved_file") != self.store.tag("file", self.file)
+                or not self.store.has_sent() and self.store.meta("approved_day") != day)
 
     def approve(self, book: Book, now_utc: datetime) -> None:
         s = book.settings
         assert s is not None
         self.store.set_meta("approved_day", now_utc.astimezone(ZoneInfo(s.timezone)).date().isoformat())
+        self.store.set_meta("approved_file", self.store.tag("file", self.file))
 
     def send_summary(self, book: Book, now_utc: datetime) -> bool:
         """Once a day, in the last hour of sending hours, a count-only summary to the shop's own number.
@@ -351,7 +412,7 @@ class Runner:
 
             item = planned.due
             row = self.store.claim(self.store.ledger_id(item.who), item.rule.id, item.period_key,
-                                   item.due_date, day, now)
+                                   item.due_date, day, now, *self._tags(item.customer))
             if row is None:
                 continue                       # lost a race: someone already claimed it
             try:
@@ -376,6 +437,7 @@ class Runner:
                     continue                   # says nothing about WhatsApp itself, so it neither counts nor resets
                 consecutive += 1
                 if consecutive >= BREAKER:
+                    report.tripped = True
                     report.aborted = (f"Stopped after {BREAKER} problems in a row. "
                                       "Check WhatsApp, then turn the app OFF and ON again.")
                     report.waiting += len(batch) - index - 1

@@ -77,7 +77,7 @@ def test_numbers_are_not_joined_while_the_birth_dates_cannot_be_read(tmp_path):
 
 
 KID_DUE = TODAY - timedelta(days=180)
-KIDS = [row("TAN JIA YING", OLD, KID_DUE, item="KID"), row("TAN JIA YIN", OLD, KID_DUE, item="KID")]
+KIDS = [row("ZARA QUILLAN", OLD, KID_DUE, item="KID"), row("ZARA QUILLA", OLD, KID_DUE, item="KID")]
 
 
 def test_a_typo_in_a_childs_name_is_one_check_up(tmp_path, make_runner):
@@ -85,7 +85,7 @@ def test_a_typo_in_a_childs_name_is_one_check_up(tmp_path, make_runner):
 
 
 def test_brother_and_sister_with_their_own_birth_dates_stay_two(tmp_path, make_runner):
-    path = setup(tmp_path, KIDS, [["TAN JIA YING", OLD, None, date(2015, 1, 2)], ["TAN JIA YIN", OLD, None, date(2017, 3, 4)]])
+    path = setup(tmp_path, KIDS, [["ZARA QUILLAN", OLD, None, date(2015, 1, 2)], ["ZARA QUILLA", OLD, None, date(2017, 3, 4)]])
     assert follow_ups(path, make_runner)[0] == [OLD_SENT] * 2
 
 

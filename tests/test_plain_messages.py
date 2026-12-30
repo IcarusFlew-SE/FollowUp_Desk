@@ -44,6 +44,26 @@ def test_app_log_is_plain_and_technical_log_keeps_the_details(tmp_path):
     assert "Sent:" not in technical                        # only problems go to the technical file
 
 
+def test_technical_log_hides_numbers_and_message_text(tmp_path):
+    root, old = _fresh_logging(tmp_path)
+    try:
+        try:
+            try:
+                raise ValueError("bad cell '012-345 6789', IC 901014-14-5678")
+            except ValueError as first:
+                raise RuntimeError('navigated to "https://web.whatsapp.com/send?phone=60123456789&text=Hi%20Alice"') from first
+        except RuntimeError:
+            root.exception("Something unexpected happened while sending a message")
+    finally:
+        _restore(root, old)
+    technical = (tmp_path / "logs" / "technical.log").read_text(encoding="utf-8")
+    assert "RuntimeError" in technical and "https://web.whatsapp.com/send?" in technical      # still useful for support
+    error_lines = [line for line in technical.splitlines() if line.startswith(("ValueError", "RuntimeError"))]
+    assert len(error_lines) == 2
+    assert not any(secret in line for line in error_lines
+                   for secret in ("Alice", "60123456789", "345 6789", "901014", "5678"))
+
+
 def test_each_send_is_logged_as_a_sentence(demo_xlsx, make_runner, tmp_path):
     root, old = _fresh_logging(tmp_path)
     try:

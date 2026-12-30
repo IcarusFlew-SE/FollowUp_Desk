@@ -1,6 +1,6 @@
 # FollowUp Desk: Readiness and Test Evidence
 
-Current as of 10 Dec 2026. Earlier reports: git history.
+Current as of 30 Dec 2026; sections 2 and 3 say when each check was run. Earlier reports: git history.
 
 ## 1. Verdict
 
@@ -14,13 +14,15 @@ logged-in WhatsApp Web page, matters most and is unproven. If it fails, it fails
 | Survives messy Excel typing? | **Yes**: bad rows are skipped and listed, never guessed |
 | Safe against duplicates and wrong-day sends? | **Yes**: ledger before send; internet-checked clock |
 | Proven on live WhatsApp? | **No**: pilot steps P6-P8 (`IMPLEMENTATION_PLAN.md`) |
+| Stops by itself when WhatsApp breaks? | **Yes**, since 30 Dec: pauses after 3 problems in a row until staff act |
+| Nobody on the real list is messaged unseen? | **Yes**, since 30 Dec: each customer file needs its own first-day approval |
 | Allowed by WhatsApp's terms? | **No**: unofficial route; the number can be restricted (`DESIGN.md` section 2) |
 
 ## 2. Test evidence
 
 | Check | Result |
 |---|---|
-| Automated tests (`pytest`, ~11 min) | 493 pass (13 Dec) |
+| Automated tests (`docs/verification/run_tests.py`, ~3-6 min) | 646 pass on Python 3.14 and 3.11 (30 Dec) |
 | Adversarial runtime tests (`tests/test_adversarial_runtime.py`) | 33: crashes, races, DB faults, clock edges, cap at midnight, file swaps |
 | Adversarial input tests (`tests/test_adversarial_input.py`) | ~160 cases: phones, dates, names, templates, layouts, settings, opt-out, invariant 1 |
 | Sender mechanics against a local mock page | Pass, including "old draft in the box is never sent" |

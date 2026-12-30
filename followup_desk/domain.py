@@ -109,7 +109,7 @@ class Rule:
 class Scheduled:
     """A one-off message for a fixed date and time (e.g. a shop-closure notice or a promotion).
 
-    It is sent to everyone in `audience`, or only to `customer_ids` when that list is not empty.
+    It is sent to everyone in `audience`, or only to `customer_ids` when that list is not empty, or only to `latest`.
     It shares the ledger of the date-based rules: each customer receives it at most once.
     """
     id: str
@@ -120,6 +120,12 @@ class Scheduled:
     grace_days: int
     message: str
     customer_ids: frozenset[str]   # empty = everyone in the audience
+    latest: frozenset[str] | None = None   # 'latest 300': the identities of those customers; None = not used
+
+    def includes(self, c: Customer) -> bool:
+        if self.latest is not None:
+            return c.key in self.latest
+        return not self.customer_ids or c.id in self.customer_ids
 
     @property
     def rule(self) -> Rule:
@@ -264,7 +270,7 @@ def evaluate_scheduled(customers: Iterable[Customer], scheduled: Sequence[Schedu
                 continue
             if not c.in_audience(item.audience, item.send_on):
                 continue
-            if item.customer_ids and c.id not in item.customer_ids:
+            if not item.includes(c):
                 continue
             out.append(Due(c, rule, item.send_on, "once", state))
     return out

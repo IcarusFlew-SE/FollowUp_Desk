@@ -1,6 +1,6 @@
 """SQLite send ledger: the single source of truth for 'has this message already gone out?'.
 
-It deliberately holds no personal data beyond the customer id. State machine per message:
+It deliberately holds no names, numbers or text, only keyed hashes of them. State machine per message:
 
     claim ──> pending ──> sent
                      ├──> failed     (definitely not sent; may be retried, up to a limit)
@@ -76,7 +76,13 @@ class Store:
         if version < 1:
             self.conn.executescript(_SCHEMA_V1)
             self.conn.execute("PRAGMA user_version = 1")
-        # future schema changes: add `if version < 2:` blocks here, never edit V1.
+        if version < 2:                    # tags that recognise a corrected name or number (Runner._corrections)
+            with self.conn:                # all or nothing: a half-done upgrade would stop the app from starting
+                self.conn.execute("BEGIN")
+                for column in ("name_tag", "phone_tag"):
+                    self.conn.execute(f"ALTER TABLE sends ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+                self.conn.execute("PRAGMA user_version = 2")
+        # future schema changes: add `if version < 3:` blocks here, never edit the earlier ones.
 
     def close(self) -> None:
         self.conn.close()
@@ -105,6 +111,10 @@ class Store:
         if not self._secret:
             return customer_key                       # legacy database: ids unchanged
         return "L" + hmac.new(self._secret, customer_key.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+
+    def tag(self, kind: str, value: str) -> str:
+        """A keyed hash of a name or number alone. '' in a legacy database: without a key it could be guessed."""
+        return self.ledger_id(f"{kind}|{value}") if self._secret else ""
 
     # -- meta -----------------------------------------------------------------------------
     def baseline(self, today: date) -> date:
@@ -135,14 +145,14 @@ class Store:
 
     # -- once-only ledger -------------------------------------------------------------------
     def claim(self, customer_id: str, rule_id: str, period_key: str, due: date,
-              day: str, now: datetime) -> int | None:
+              day: str, now: datetime, name_tag: str = "", phone_tag: str = "") -> int | None:
         """Reserve the right to send. Returns the row id, or None if already claimed/sent."""
         try:
             with self.conn:
                 cur = self.conn.execute(
                     "INSERT INTO sends (customer_id, rule_id, period_key, due_date, day, status, "
-                    "created_at, updated_at) VALUES (?,?,?,?,?, 'pending', ?, ?)",
-                    (customer_id, rule_id, period_key, due.isoformat(), day, _ts(now), _ts(now)))
+                    "created_at, updated_at, name_tag, phone_tag) VALUES (?,?,?,?,?, 'pending', ?, ?, ?, ?)",
+                    (customer_id, rule_id, period_key, due.isoformat(), day, _ts(now), _ts(now), name_tag, phone_tag))
             return cur.lastrowid
         except sqlite3.IntegrityError:
             return None
@@ -163,6 +173,12 @@ class Store:
             else:
                 failures[key] += 1
         return blocked, failures
+
+    def claimed(self) -> list[sqlite3.Row]:
+        """Every message that must never be sent again, with the tags of who got it."""
+        marks = ",".join("?" * len(BLOCKING))
+        return self.conn.execute("SELECT customer_id, rule_id, period_key, name_tag, phone_tag FROM sends "
+                                 f"WHERE status IN ({marks})", BLOCKING).fetchall()
 
     def count_claims(self, day: str, rule_id: str | None = None) -> int:
         """Messages claimed on `day`, of one rule or (default) of all."""

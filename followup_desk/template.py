@@ -68,7 +68,7 @@ SETTINGS = [
     ["missed_visible_days", 30, "How long a missed message stays on the Missed tab"],
     ["start_date", "", "Optional. Nothing due before this date is sent. Blank = the day the app first ran"],
     ["shop_phone", "", "Optional. The shop's own WhatsApp number. Used for 'Send me a test' and a daily summary (counts only) in the last hour of sending. Blank = both off"],
-    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'. No = send without asking"],
+    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'; another customer file asks again. No = send without asking"],
 ]
 
 HELP = [
@@ -90,7 +90,7 @@ HELP = [
     "  - grace_days: if the PC was off, a message is still sent up to this many days late. After that it appears on the Missed tab.",
     "Scheduled: a message sent on a date and time YOU choose (e.g. a shop-closure notice or a promotion). Optional sheet.",
     "  - send_date and send_time: when it should go (blank time = when sending opens each day). Nothing is sent before then.",
-    "  - audience: Adult, Child or All. customer_ids: leave blank for everyone in the audience, or list ids such as C001, C007.",
+    "  - audience: Adult, Child or All. customer_ids: leave blank for everyone in the audience, or list ids such as C001, C007, or type latest 300 for the 300 customers with the newest collections.",
     "  - Each customer receives a scheduled message only once. To send the same text again later, add a NEW row with a NEW id.",
     "  - It follows the same limits as everything else: sending hours, daily limit, and grace_days for a late PC.",
     "Settings: shop name, sending hours and limits.",
@@ -310,7 +310,7 @@ LOG_SETTINGS = [
     ["check_every_minutes", 5, "How often the app looks for messages that are due"],
     ["country_code", "60", "Added to numbers that start with 0 (60 = Malaysia). Numbers typed with + are left as they are"],
     ["missed_visible_days", 30, "How long a missed message stays on the Missed tab"],
-    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'. No = send without asking"],
+    ["approve_first_day", "Yes", "Yes = until the first message has really gone out, each day's messages wait until you click 'Approve today's messages'; another customer file asks again. No = send without asking"],
     ["col_date", "DOC", "Heading of the Date of Collection column in your customer file"],
     ["col_name", "NAME", "Heading of the name column"],
     ["col_phone", "CONTACT NO", "Heading of the phone column"],

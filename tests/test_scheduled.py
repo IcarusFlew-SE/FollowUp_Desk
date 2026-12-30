@@ -1,4 +1,5 @@
 """Scheduled messages: a fixed date and time, sent once, through the same safeguards."""
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
@@ -7,6 +8,8 @@ from followup_desk.domain import Audience, DueState, Kind, Scheduled, evaluate_s
 from followup_desk.sender import FakeSender
 from followup_desk.workbook import load_book, parse_clock
 from tests.conftest import NOW, TODAY, customer, edit_workbook, ids, with_settings
+from tests.test_adversarial_input import row
+from tests.test_one_customer import shop
 
 LONG_AGO = date(2020, 1, 1)
 
@@ -194,3 +197,51 @@ def test_a_broadcast_is_spread_over_days_by_the_daily_limit(demo_xlsx, make_runn
     runner2.cycle(book, tomorrow)
     notices = [(p, t) for p, t in sender.sent if "quick notice" in t]
     assert len(notices) == len(set(notices)) <= len(eligible)             # never twice to anyone
+
+
+# ------------------------------------------------------------------ to the latest customers (owner, 26 Dec 2026)
+
+def promotion(tmp_path, rows, who, audience="All"):
+    path = shop(tmp_path, rows)
+    values = ["P1", "Promotion", "Yes", TODAY, "09:00", audience, who, 3, "announcement"]
+
+    def apply(wb):
+        for column, value in enumerate(values, start=1):
+            wb["Scheduled"].cell(2, column).value = value
+    edit_workbook(path.parent / "FollowUp Settings.xlsx", apply)
+    book = load_book(path, TODAY)
+    due = evaluate_scheduled(book.customers, book.scheduled, at(14, 11), LONG_AGO, 30)
+    return {d.customer.name for d in due}, [i.text for i in book.issues if i.where.startswith("Scheduled")], book
+
+
+def collected(name, days_ago, phone, item="SV"):
+    return row(name, phone, TODAY - timedelta(days=days_ago), item=item, orno=7)     # one receipt number for all of them
+
+
+SHOP = [collected("OLDEST", 900, "012-3456781"), collected("NEWEST", 20, "012-3456782"), collected("NEWEST", 400, "012-3456782"),
+        collected("MIDDLE", 100, "012-3456783"), collected("A CHILD", 50, "012-3456784", "KID")]
+
+
+@pytest.mark.parametrize("who, audience, names", [
+    ("latest 2", "All", {"NEWEST", "A CHILD"}), ("Latest 2", "Adult", {"NEWEST", "MIDDLE"}),
+    ("latest 99", "All", {"OLDEST", "NEWEST", "MIDDLE", "A CHILD"}), (" LATEST  1 ", "All", {"NEWEST"})])
+def test_a_promotion_can_go_to_the_latest_customers(tmp_path, who, audience, names):
+    assert promotion(tmp_path, SHOP, who, audience)[:2] == (names, [])
+
+
+@pytest.mark.parametrize("who", ["latest", "latest 0", "latest ten", "latest 5, 7", "latest5 customers"])
+def test_an_unclear_latest_switches_the_row_off(tmp_path, who):
+    names, issues, _ = promotion(tmp_path, SHOP, who)
+    assert names == set() and "latest 300" in issues[0]
+
+
+def test_customers_added_after_the_send_date_do_not_push_others_out(tmp_path):
+    """Sending may take days: the group is fixed on the send date, so it does not grow as new customers are entered."""
+    later = [*SHOP, collected("NEW TOMORROW", -1, "012-3456785")]
+    assert promotion(tmp_path, later, "latest 2")[0] == {"NEWEST", "A CHILD"}
+
+
+def test_a_stopped_customer_is_not_replaced_by_an_older_one(tmp_path):
+    book = promotion(tmp_path, SHOP, "latest 2")[2]
+    people = [replace(c, active=c.name != "NEWEST") for c in book.customers]
+    assert {d.customer.name for d in run(book.scheduled, people, at(14, 11))} == {"A CHILD"}

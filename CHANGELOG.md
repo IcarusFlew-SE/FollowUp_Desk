@@ -7,6 +7,66 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-30: Readiness audit before the pilot
+
+### Fixed
+- **3 problems in a row now really pause sending** until staff turn the app OFF and ON, as the guide always said. Before, only that round stopped: the app tried again every 5 minutes, and in a test with every send failing it gave up for good on 6 of 7 customers after 6 rounds (about half an hour). The banner is red while paused.
+- **Each customer file needs its own first-day approval.** Before, the real test message from the setup guide's test file switched the approval off, so the shop's own list could start without anyone checking it.
+- Opening the demo twice said "could not start, restart the PC" and could clear the running demo's files. It now says it is already running.
+
+### Changed
+- Guide: the setup steps match the window and the new settings file (button names, plain setting names, the Approve click, using a prepared settings file, updating the app, the uninstaller's DELETE question).
+- `MAINTAINER.md` has one command that builds the package for the shop PC, without tests, history or private notes.
+
+### Verified
+- 646 tests pass on Python 3.14 and, for the first time, on 3.11; the 4 new ones failed before the fixes. Real-file replay: all 10 lines unchanged.
+- Window checked on made-up data: due, data check, activity, and paused.
+
+### Gaps
+- R32: "Sent" means the message left WhatsApp's box. If the internet drops at that moment WhatsApp may still be holding it. Check in pilot P6.
+- While paused, nothing is sent until someone looks. The missing evening summary is the owner's alarm, so fill in the owner's number.
+- Turning OFF and ON while WhatsApp is still broken uses up one of the 3 tries for the first three customers.
+
+---
+
+## [Unreleased] - 2026-12-26 (b): Housekeeping and security check
+
+### Fixed
+- Customer files are read into memory. Before, each load made a temporary copy (with IC numbers, for the POS file) that a power cut could leave in `%TEMP%`.
+- R15: `technical.log` no longer keeps phone numbers, IC numbers or the WhatsApp address (number and message text) from error details. A name inside an error can still appear.
+
+### Changed
+- A made-up test name that happened to match a customer was replaced. It remains in the history of the private repo.
+- The staff guide uses the labels shown in the window (Must fix, Please check, Notes; button names), and both buttons that open the customer file have the same name.
+- Outdated figures and dates in the documents corrected.
+
+### Verified
+- 642 tests pass; the tests for both fixes failed before them. Real-file replay: all 10 lines unchanged.
+- No known vulnerability in any installed package (OSV database, 26 Dec). No customer phone, name or shop name in the files to be committed (count-only scan).
+
+### Gaps
+- R14 (hashed dependencies) is still open.
+
+---
+
+## [Unreleased] - 2026-12-26: Corrections never repeat a message; promotions to the latest customers
+
+### Changed
+- **D1 (owner's decision):** when a name, number or DOC is corrected after a message was sent, the message is not sent again. It is held and listed on Data check. It applies only when the old row is gone from the file and the other two details match (a DOC may move by up to 60 days), so relatives on one number and real second collections are not held. A message that failed still goes to the corrected number.
+- Send history version 2: two keyed hashes per message (name, number), added by itself at the next start. No readable name or number is stored.
+- **D5 (owner's decision):** a Scheduled message can go to the latest customers: type `latest 300` under `customer_ids`. The group is fixed on the send date.
+- D2, D3 and D4 answered: see `docs/CHECKLIST.md` section 3. The shop's files were not changed.
+
+### Verified
+- 640 tests pass; the new ones failed before the change. Real-file replay (5 dates, with and without the POS file): all 10 hashes unchanged.
+- The 18 rule on the real file, a year ahead: every follow-up for a customer with a known birth date has the right audience (none wrong). Without a birth date, ITEM TYPE decides, as before.
+
+### Gaps
+- Two details corrected at the same time still look like a new customer. If a sheet is hidden, a customer with another collection within 60 days on a visible sheet can be held; it is listed.
+- For the 5 customers joined over two numbers, a corrected name on the row with the older number is not recognised.
+
+---
+
 ## [Unreleased] - 2026-12-23: Four small fixes before the pilot
 
 ### Fixed

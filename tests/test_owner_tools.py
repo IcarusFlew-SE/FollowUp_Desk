@@ -137,3 +137,19 @@ def test_banner_shows_the_last_check_time_in_shop_time(demo_xlsx):
     controller.snapshot = Snapshot("cycle", NOW, load_book(demo_xlsx, TODAY), report=CycleReport(NOW))
     level, text = controller.status()
     assert level == "ok" and "Last check 13:00." in text
+
+
+def test_approving_a_test_file_does_not_approve_the_real_customer_file(demo_xlsx, tmp_path):
+    """The setup guide sends one real test from a test file first: the shop's own file must still ask on its first day."""
+    store, sender = Store(tmp_path / "s.db"), FakeSender()
+    book = load_book(demo_xlsx, TODAY)
+    runner = runner_at(store, sender, NOW, approval=True)
+    runner.file = "C:/test/Test.xlsx"
+    runner.approve(book, NOW)
+    assert runner.cycle(book, NOW).sent > 0
+    runner.file = "C:/shop/FOLLOW UP.xlsx"
+    already = len(sender.sent)
+    assert runner.cycle(book, NOW).blocked.startswith("First day") and len(sender.sent) == already
+    runner.approve(book, NOW)
+    assert not runner.approval_needed(book, NOW)
+    assert "FOLLOW UP" not in store.meta("approved_file")                         # a keyed hash, not the path

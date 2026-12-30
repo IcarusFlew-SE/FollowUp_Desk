@@ -202,7 +202,7 @@ class App:
         top = ttk.Frame(check_frame)
         top.pack(fill="x", pady=4)
         ttk.Label(top, text="Red lines: correct them in the file under 'Fix it in', save it, then press F5.").pack(side="left")
-        ttk.Button(top, text="Open Customer File", command=self.on_open_file).pack(side="right", padx=4)
+        ttk.Button(top, text="Open Customer Info File", command=self.on_open_file).pack(side="right", padx=4)
         ttk.Button(top, text="Open Settings File", command=self.on_open_settings).pack(side="right", padx=4)
         frame, self.t_check = _tree(check_frame, [("level", "Action", 105), ("fix", "Fix it in", 120),
                                                   ("where", "Where", 250), ("text", "Problem", 480)])
@@ -263,7 +263,7 @@ class App:
             self._select("check")
         elif snap and snap.needs_approval:
             self._select("due")
-        elif snap and any(r["status"] == "uncertain" for r in snap.recent):
+        elif snap and (self.c.paused or any(r["status"] == "uncertain" for r in snap.recent)):
             self._select("activity")
         elif snap and snap.plan and snap.plan.missed:
             self._select("missed")
@@ -277,7 +277,7 @@ class App:
         if messagebox.askyesno("Approve today's messages",
                                f"Send the {count} message(s) on the Due now tab today?\n\n"
                                "Double-click a line first to read a whole message. You are only asked until the "
-                               "first message has really gone out."):
+                               "first message has really gone out, and when you choose another customer file."):
             self.c.approve()
             if not self.c.enabled:
                 messagebox.showinfo("Approved", "Approved. Click Turn ON to start sending.")
@@ -656,8 +656,14 @@ class App:
                                   p.problem or ""))
                        for n, p in enumerate(plan.problems)]
             issues += [(f"g{n}", ("ERROR", "Customer file", f"{who(d)} / {d.rule.name}",
-                                  "Failed several times; the app has given up. Check the number."))
+                                  "Failed 3 times, so the app has stopped trying. Check the number, or send "
+                                  "it yourself in WhatsApp."))
                        for n, d in enumerate(plan.gave_up)]
+            issues += [(f"h{n}", ("WARNING", "Customer file", f"{who(d)} / {d.rule.name}",
+                                  "Not sent again: this customer seems to have had this message before the name, number or "
+                                  "DOC was corrected. If they did not get it (for example, the old number was wrong), send "
+                                  "it yourself in WhatsApp."))
+                       for n, d in enumerate(plan.held)]
         order = {"ERROR": 0, "WARNING": 1, "INFO": 2}
         # most important first; the settings file (which the shop edits in one place) before the customer file
         issues.sort(key=lambda item: (order.get(item[1][0], 3), item[1][1] != "Settings file"))

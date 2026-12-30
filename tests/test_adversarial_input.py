@@ -8,6 +8,7 @@ All data is made up.
 import hashlib
 import os
 import stat
+import tempfile
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -514,14 +515,26 @@ def test_damaged_files_stop_with_a_plain_message(tmp_path, damage, which):
 
 
 def test_locked_file_says_to_close_excel(tmp_path, monkeypatch):
-    """A file Excel holds open (PermissionError on the copy) gives the 'close it in Excel' message and no crash."""
+    """A file Excel holds open (PermissionError on reading) gives the 'close it in Excel' message and no crash."""
     path = make_log(tmp_path, [row()])
     make_companion(path)
 
     def locked(*_a, **_k):
         raise PermissionError("in use")
-    monkeypatch.setattr("followup_desk.workbook.shutil.copyfile", locked)
+    monkeypatch.setattr("followup_desk.workbook.Path.read_bytes", locked)
     assert "Close it in Excel" in load_book(path, TODAY).fatal[0]
+
+
+def test_loading_leaves_no_copy_of_customer_data_on_disk(tmp_path, monkeypatch):
+    """The files are read into memory: a copy in %TEMP% would stay behind after a power cut."""
+    path = make_log(tmp_path, [row()])
+    make_companion(path)
+
+    def no_temp(*_a, **_k):
+        raise AssertionError("a temporary copy was made")
+    for name in ("mkdtemp", "mkstemp", "NamedTemporaryFile", "TemporaryFile"):
+        monkeypatch.setattr(tempfile, name, no_temp)
+    assert load_book(path, TODAY).ok
 
 
 def test_read_only_shop_file_loads_and_is_byte_identical_afterwards(tmp_path):
