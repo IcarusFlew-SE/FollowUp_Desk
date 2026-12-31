@@ -203,7 +203,7 @@ class Worker(threading.Thread):
             self.events.put(("notice", problem))
             return
         result = self.sender.send(phone, "TEST (sent only to the shop's own number):\n\n" + text)  # type: ignore[union-attr]
-        log.info("Test message to the shop's own number (%s): %s.", mask_phone(phone), result.outcome.value)
+        log.info("Test message to the shop's own number (%s): %s. %s", mask_phone(phone), result.outcome.value, result.detail)
         self.events.put(("notice", {Outcome.SENT: "The test message was sent to the shop's own WhatsApp number.",
                                     Outcome.FAILED: f"The test message was not sent: {result.detail}",
                                     Outcome.UNCERTAIN: "The test message may not have gone out. Look in WhatsApp."}
@@ -257,11 +257,11 @@ class Controller:
         if self.enabled:
             self.worker.submit("warmup")
 
-    def shutdown(self) -> None:
+    def shutdown(self, wait: float = 15) -> None:
         if self._stop:
             self._stop.set()
         self.worker.submit("quit")
-        self.worker.join(timeout=15)
+        self.worker.join(timeout=wait)
 
     # -- user actions ---------------------------------------------------------------------------------
     def set_workbook(self, path: str) -> None:

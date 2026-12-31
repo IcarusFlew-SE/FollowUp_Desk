@@ -13,7 +13,7 @@ The weak spots are outside the code: the unofficial WhatsApp route (ban risk, un
 | Layer | Score | One-line reason |
 |---|---|---|
 | Architecture | Strong | Pure rules, one writer thread, ledger before send; easy to test and reason about |
-| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 646 tests incl. adversarial |
+| Data safety (duplicates, wrong day) | Strong | Every ambiguous case resolves to "do not send"; proven by 663 tests incl. adversarial |
 | Input handling (staff typing) | Good | Bad rows skipped and listed; a few judgement calls need owner input (section 6) |
 | Sending (WhatsApp Web) | Watch | Unofficial; live page unproven until the pilot |
 | Security and privacy | Good | Pseudonymous ledger, masked logs; dependency pinning could be tighter |
@@ -71,7 +71,7 @@ first-day approval so nothing goes out unseen; "It WAS / was NOT sent" only enab
 
 **Polish worth doing (small):**
 - Done 10 Dec: banner shows the last check time (E3); test asks first with the masked number (E2); daily summary on the Activity tab (E1).
-- Data check: group identical problems ("5 rows: phone missing") so 1,000+ row files are not a wall of red (E4).
+- Done 31 Dec: Data check groups identical problems on one line (E4).
 - Done 26 Dec: both buttons that open the customer file are called "Open Customer Info File".
 
 **Not recommended:** an in-app message editor or settings form. Excel is what staff already know, and a second editor doubles the support load.
@@ -95,6 +95,6 @@ E7 (weekly backup reminder) would help the second.
 Answered 10 Dec: WhatsApp risk accepted (business number linked on install day); file stays on the shop PC;
 summary goes to the owner's own WhatsApp and shows on the Activity tab; E1-E3 done.
 
-1. **Judgement calls:** go ahead with the developer actions for J5, J6 and J7 (J1 and J3 done 23 Dec) (`EVALUATION.md` section 3)?
+1. Answered 31 Dec: J5, J6 and J7 are built.
 2. **Dependency hardening (R14):** OK to switch the install to fully pinned, hashed requirements? It slightly complicates updates.
-3. **Further polish:** E4 (group Data check problems) and E7 (weekly backup reminder) are the next most useful.
+3. **Further polish:** E7 (weekly backup reminder) is the next most useful.

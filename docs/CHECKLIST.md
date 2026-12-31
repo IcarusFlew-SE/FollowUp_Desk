@@ -1,7 +1,7 @@
 # What to tackle: checklist
 
 Everything open, starting with what to do next. Details stay in their own documents (links in brackets);
-tick items here as they close. Last updated 30 Dec 2026.
+tick items here as they close. Last updated 31 Dec 2026.
 
 Legend: **Owner** = done in Excel by the shop owner (always on a backup first). **Dev** = code change. **Both** = needs a
 decision first, then work.
@@ -40,6 +40,7 @@ step. Ask before starting each step. "Objective" numbers are in [DESIGN](DESIGN.
 - [ ] "Start from row..." for follow-ups only (`start_date` already keeps old messages out)
 
 **Done**
+- [x] PC kept awake while ON, clean close at Windows shutdown, clock-or-tick check, owner's number in Getting started, Data check grouped, J5-J7 (31 Dec)
 - [x] Readiness audit: sending pauses after 3 problems, approval per customer file, demo opened twice, setup guide corrected (30 Dec)
 - [x] Housekeeping and security check: R15 log scrubbing, no temporary copies of the customer files (26 Dec)
 - [x] D1 corrections are held, not repeated; D5 promotions to the latest customers (26 Dec)
@@ -79,7 +80,7 @@ under-18s and 1 check-up after an 18th birthday are gone; 178 kids' check-ups ar
 **To confirm**
 - [x] The kids' wording stays as the shop wrote it (owner, 26 Dec)
 
-## 3. Risks, decisions and open work (reviewed 30 Dec)
+## 3. Risks, decisions and open work (reviewed 31 Dec)
 
 No more code is required before the pilot. Do the real test send next: its result could change the sending code.
 
@@ -89,7 +90,7 @@ No more code is required before the pilot. Do the real test send next: its resul
 |---|---|
 | Real WhatsApp sending never tested | "Send me a test" on the shop PC; if it fails, everything else waits |
 | WhatsApp can block the number (unofficial method) | Owner accepted it (C8); get it in writing, use a separate number if possible |
-| Message shown as Sent while WhatsApp still holds it (internet drops at that moment, R32) | Pilot P6: look for a tick, not a clock, in WhatsApp Web |
+| Message shown as Sent while WhatsApp still holds it (internet drops at that moment, R32) | Built 31 Dec: a clock = CHECK THE CHAT. The icon names are not yet confirmed on the real page: pilot P6 |
 | STOP replies are handled by hand | Staff add the number to the Opt-out sheet the same day |
 | PC off longer than 10 days (1st follow-up) or 14 (the others) | Messages go to Missed; the daily summary shows the PC was off |
 
@@ -107,7 +108,7 @@ The shop's files stay as they are: the data in them is intended.
 
 **Can wait**
 - After go-live: step 7 above (out-of-date file warning first)
-- Nice to have: E4 Data check grouped by fix, E7 weekly backup reminder, J5 duplicate settings, J6 negative offsets, J7 very long messages
+- Nice to have: E7 weekly backup reminder
 - Upkeep: R8/E9 CI on Python 3.11, R14 hashed dependencies; low: R4/E8, R5, R6, R9, R16, rest of R29
 - Ideas: match POS names on `cname` too; read .csv POS exports
 - Only if the number is blocked: E10 official Cloud API

@@ -7,6 +7,31 @@ Severity key: **High** = fix before the pilot (P6). **Medium** = fix before or d
 
 ---
 
+## [Unreleased] - 2026-12-31: Ready to be left alone on the shop PC
+
+### Added
+- **The PC no longer goes to sleep by itself while the app is ON.** The screen may still turn off. Turning the app OFF or closing it gives Windows its normal sleep back.
+- **Shut down, Restart and Sign out close the app at once**, without the "Close anyway?" question. It is ON again at the next start. A message being sent at that moment shows as CHECK THE CHAT.
+- **R32: a message WhatsApp still holds (a clock, not a tick) is now CHECK THE CHAT**, not Sent. If no icon is found, the message counts as Sent and the Activity line says the tick was not seen.
+- Getting started asks for the owner's number: without it there is no evening summary, the only alarm for someone away from the PC.
+- E4: three or more rows with the same problem are one line on Data check; double-click lists them all. Find still finds each name.
+- J5: a setting typed on two rows is listed, with the row that counts. Also when the plain label is copied to a new row, which changes nothing.
+- J6: a follow-up rule with a negative `offset_days` is switched off in the shop's file. Birthday rules may still use one.
+- J7: a message over 1,000 characters or a name over 60 is listed. Both are still used.
+
+### Changed
+- The Getting started line has shorter words and its button comes first, so a narrow window cannot hide the button.
+
+### Verified
+- 663 tests pass on Python 3.14 (17 new); the new and changed test files also pass on 3.11. Real-file replay: all 10 lines unchanged.
+- The real demo app, normal and minimised, given Windows' own end-of-session message: closed in about 0.2 s. With a message being sent: 3 s (Windows allows about 5), one line to check afterwards.
+
+### Gaps
+- The clock and tick were tested on a mock page only. The icon names must be confirmed on the real WhatsApp page in pilot P6.
+- Staying awake does not stop a closed lid, a chosen Sleep, or a laptop on battery. If another program cancels a Windows shutdown, the app is already closed and must be opened again.
+
+---
+
 ## [Unreleased] - 2026-12-30: Readiness audit before the pilot
 
 ### Fixed

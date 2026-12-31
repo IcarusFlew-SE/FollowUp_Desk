@@ -22,9 +22,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from openpyxl import load_workbook
 
-from .domain import (Audience, Customer, Kind, Rule, Scheduled, When, mask_phone, safe_date,
+from .domain import (YEARLY_RULES, Audience, Customer, Kind, Rule, Scheduled, When, mask_phone, safe_date,
                      template_problems, title_for, typed_window)
 
+LONG_MESSAGE, LONG_NAME = 1000, 60     # characters; longer is used as typed, with a Data check warning
 REQUIRED_SCHEDULED_COLUMNS = ("id", "name", "enabled", "send_date", "audience", "message")
 REQUIRED_CUSTOMER_COLUMNS = ("customer_id", "name", "type", "guardian_name", "phone", "consent", "status")
 REQUIRED_RULE_COLUMNS = ("id", "name", "enabled", "audience", "when", "date_column",
@@ -342,14 +343,15 @@ def load_book(path: Path | str, today: date | None = None, details_file: str = "
     if fatal:
         return Book.failed(*fatal)
 
-    settings, setting_errors = parse_settings(table(sheets["settings"])[1])
+    setting_rows = table(sheets["settings"])[1]
+    settings, setting_errors = parse_settings(setting_rows)
     if settings is None:
         return Book.failed(*setting_errors)
 
     def customers_for(date_columns: set[str], issues: list[Issue], due: Mapping[str, tuple[str, int]]) -> list[Customer]:
         return _parse_customers(c_rows, date_columns, settings, issues)
 
-    return _assemble(sheets, settings, set(c_headers), customers_for)
+    return _assemble(sheets, settings, set(c_headers), customers_for, issues=_repeated_settings("Settings", setting_rows))
 
 
 def _config_problems(sheets: dict[str, list[list[Any]]]) -> list[str]:
@@ -392,11 +394,15 @@ def _assemble(sheets: dict[str, list[list[Any]]], settings: Settings, customer_c
             issues.append(Issue("error", f"Messages row {number} ({name})", "; ".join(problems)))
             continue
         messages[name] = text
+        if len(text) > LONG_MESSAGE:
+            issues.append(Issue("warning", f"Messages row {number} ({name})", f"Shorten this message if you can: it is "
+                                f"{len(text):,} characters long, and long messages are rarely read. It is still sent"))
 
     rules: list[Rule] = []
     seen_rules: set[str] = set()
     for number, rec in r_rows:
-        rule = _parse_rule(number, rec, set(c_headers), messages, seen_rules, issues, settings.extra)
+        rule = _parse_rule(number, rec, set(c_headers), messages, seen_rules, issues, settings.extra,
+                           shop_file=settings_file is not None)
         if rule is not None:
             rules.append(rule)
 
@@ -548,7 +554,8 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
     if fatal:
         return Book.failed(*(f"{SETTINGS_FILE_NAME}: {f}" for f in fatal))
     # the hidden Advanced sheet first: a setting also typed on the Settings sheet wins
-    records = table(conf.get("advanced", []))[1] + table(conf["settings"])[1]
+    advanced, shown = table(conf.get("advanced", []))[1], table(conf["settings"])[1]
+    records = advanced + shown
     settings, setting_errors = parse_settings(records)
     if settings is None:
         for _, rec in records:                                    # name a setting the way the shop sees it
@@ -641,7 +648,8 @@ def _load_shop_log(path: Path, sheets: dict[str, list[list[Any]]], today: date, 
         return customers
 
     columns = {h for _, _, _, headers in found for h in headers if h} | {BIRTHDAY}
-    return _assemble(conf, settings, columns, customers_for, settings_file=str(conf_path))
+    return _assemble(conf, settings, columns, customers_for, settings_file=str(conf_path),
+                     issues=_repeated_settings("Advanced", advanced) + _repeated_settings("Settings", shown))
 
 
 class _RowDates:
@@ -778,6 +786,8 @@ def _parse_log_rows(rows: list[list[Any]], first_row: int, headers: list[str], c
                                                   "landline, so WhatsApp will probably not reach it"))
         if re.fullmatch(r"[\d.\s]+", name):
             issues.append(Issue("warning", where, f"NAME looks like a number ('{name}'); it is used as written"))
+        if len(name) > LONG_NAME:
+            issues.append(Issue("warning", where, _long_name(name)))
 
         if not cell_text(rec.get(doc_col)):
             issues.append(Issue("warning", where, f"Type the {reader.title(doc_col)}: it is empty. This row gets no "
@@ -1447,6 +1457,28 @@ def _latest_customers(customers: list[Customer], doc_col: str, count: int, audie
     return frozenset().union(*sorted(newest, key=lambda p: (newest[p], min(p)), reverse=True)[:count])
 
 
+def _long_name(name: str) -> str:
+    return (f"Check the NAME: it is {len(name)} characters long, so it may hold more than a name. "
+            "It is used as written")
+
+
+def _repeated_settings(sheet: str, rows: list[tuple[int, dict[str, Any]]]) -> list[Issue]:
+    """The same setting on several rows of one sheet: only one of them counts, so say which. A row the shop added has
+    no hidden name, so its plain label is compared with the labels of the other rows."""
+    hidden = {norm_key(rec["what_to_set"]): norm_key(rec["setting"]) for _, rec in rows
+              if rec.get("setting") and rec.get("what_to_set")}
+    found: dict[str, list[tuple[int, str, str]]] = {}
+    for number, rec in rows:
+        typed = norm_key(rec.get("setting") or rec.get("what_to_set") or "")
+        if typed:
+            label = cell_text(rec.get("what_to_set") or rec.get("setting"))
+            found.setdefault(hidden.get(typed, typed), []).append((number, typed, label))
+    return [Issue("warning", f"{sheet} sheet", f"'{same[0][2]}' is there {len(same)} times (rows "
+                  f"{', '.join(str(n) for n, _, _ in same)}). Only row {max(n for n, typed, _ in same if typed == key)} is "
+                  "used: type the right value there and delete the other row(s)")
+            for key, same in found.items() if len(same) > 1]
+
+
 def parse_settings(records: list[tuple[int, dict[str, Any]]]) -> tuple[Settings | None, list[str]]:
     raw: dict[str, Any] = {}
     for _, rec in records:
@@ -1513,7 +1545,7 @@ def parse_settings(records: list[tuple[int, dict[str, Any]]]) -> tuple[Settings 
 
 def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
                 messages: Mapping[str, str], seen: set[str], issues: list[Issue],
-                switches: Mapping[str, str]) -> Rule | None:
+                switches: Mapping[str, str], shop_file: bool = False) -> Rule | None:
     where = f"Rules row {number}"
     rule_id = norm_key(rec.get("id", ""))
     if not rule_id:
@@ -1549,6 +1581,8 @@ def _parse_rule(number: int, rec: dict[str, Any], customer_columns: set[str],
     if message not in messages:
         problems.append(f"message '{message}' was not found (or is empty, or has errors): see the Messages sheet")
     offset = _int(rec.get("offset_days"), 0, -1200, 1200, "offset_days", problems)
+    if shop_file and offset < 0 and when not in YEARLY_RULES:
+        problems.append("offset_days is below 0, but a follow-up cannot go out before the collection date")
     grace = _int(rec.get("grace_days"), 3, 0, 365, "grace_days", problems)
     if problems or audience is None or when is None:
         issues.append(Issue("error", where, "; ".join(problems) + "; this rule is off"))
@@ -1638,6 +1672,8 @@ def _parse_customers(rows: list[tuple[int, dict[str, Any]]], date_columns: set[s
             if parsed is not None:
                 dates[column] = parsed
 
+        if len(name) > LONG_NAME:
+            issues.append(Issue("warning", where, _long_name(name)))
         customers.append(Customer(
             id=cid, name=name, kind=kind, guardian=guardian, phone=phone or "",
             consent=consent, active=(status == "active"),

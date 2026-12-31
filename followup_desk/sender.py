@@ -21,7 +21,13 @@ log = logging.getLogger("followup")
 SELECTORS = {
     "chat_list": "#pane-side",                          # visible only when logged in
     "compose": 'footer div[contenteditable="true"]',    # the message box of an open chat
+    # the small icon beside each message the shop sent, oldest first: clock = still on this PC, tick(s) = gone out
+    "status": '#main [data-icon="msg-time"], #main [data-icon="msg-check"], #main [data-icon="msg-dblcheck"]',
+    "clock": '[data-icon="msg-time"]',
 }
+
+_LAST_STATUS = """([status, clock]) => { const e = [...document.querySelectorAll(status)].pop();
+                                         return !e ? '' : e.matches(clock) ? 'clock' : 'tick'; }"""
 
 
 def _letters(text: str) -> str:
@@ -172,7 +178,22 @@ class WhatsAppWebSender:
         except PlaywrightTimeout:
             self._clear_draft(box)
             return SendResult(Outcome.UNCERTAIN, "WhatsApp did not show that the message left the box. Check the chat.")
-        return SendResult(Outcome.SENT)
+        return self._ticked(page)
+
+    def _ticked(self, page) -> SendResult:
+        """The message left the box; without internet WhatsApp keeps it on this PC, shown by a clock instead of a tick."""
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        icons = [SELECTORS["status"], SELECTORS["clock"]]
+        page.wait_for_timeout(1000)            # the message appears in the chat just after the box empties
+        try:
+            page.wait_for_function(f"icons => ({_LAST_STATUS})(icons) === 'tick'", arg=icons, timeout=self.sent_timeout_ms)
+            return SendResult(Outcome.SENT)
+        except PlaywrightTimeout:
+            if page.evaluate(_LAST_STATUS, icons) == "clock":
+                return SendResult(Outcome.UNCERTAIN, "WhatsApp was still holding the message (a clock, not a tick): is the "
+                                                     "internet working? It may go out later. Check the chat.")
+            # no icon found: WhatsApp may have renamed it, so this alone must not stop every message
+            return SendResult(Outcome.SENT, "The app could not see WhatsApp's tick. Look in the chat to be sure.")
 
     @staticmethod
     def _clear_draft(box) -> None:

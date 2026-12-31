@@ -2,7 +2,7 @@
 
 How to set up, use and look after the shop's automatic WhatsApp follow-ups.
 
-Current as of 30 December 2026. For the developer: `docs/MAINTAINER.md`.
+Current as of 31 December 2026. For the developer: `docs/MAINTAINER.md`.
 
 ---
 
@@ -138,7 +138,7 @@ Please read all seven points. Each one affects how you use the shop's WhatsApp.
 
 **2. Use a separate WhatsApp number if you can.** Then a restriction never cuts you off from your customers.
 
-**3. The shop PC must be on, logged in and online during shop hours.** If it is off for a while, late messages still go out by themselves for a time:
+**3. The shop PC must be on, logged in and online during shop hours.** While the app is ON, it stops the PC from going to sleep when nobody uses it (the screen may still turn off). Do not close a laptop's lid, do not choose Sleep, and keep a laptop plugged in. You can shut the PC down as usual: the app closes by itself and is ON again when the PC starts. If it is off for a while, late messages still go out by themselves for a time:
 
 - up to 10 days late for the 1st follow-up;
 - up to 14 days late for the 2nd follow-up.
@@ -266,8 +266,9 @@ Setup takes about one hour and is done once. The shop owner needs to be there fo
 14. If the developer gave you a prepared **FollowUp Settings.xlsx**, first copy it into the same folder as **FOLLOW UP.xlsx**. Then click **More > Choose a different customer file**, answer **Yes**, and pick the real **FOLLOW UP.xlsx**.
     - Without a prepared settings file, a new one is created beside it.
     - The customer file itself is not touched.
-15. Click **Open Messages & Settings** and set two things on the **Settings** sheet:
+15. Click **Open Messages & Settings** and set three things on the **Settings** sheet:
     - **Shop name**: the name your customers know you by.
+    - **Owner's WhatsApp number**: gets a short summary every evening. No summary one evening means the app or the PC was not running, so this is the owner's alarm.
     - **Go-live date**: today's date. Follow-ups that fell due before this date are never sent. This stops a flood of old messages on day one.
 
     Then read the messages on the **Messages** sheet. Change the wording if you wish (see [section 8](#8-writing-your-messages)). Save, and close Excel.
@@ -355,7 +356,7 @@ This section shows what each part of the window means.
 +--------------------------------------------------------------------------------------------+
 |  BANNER: a colour and one sentence saying what the app is doing (click it to go there)     |
 +--------------------------------------------------------------------------------------------+
-|  Getting started: v Customer file  v Files read  x WhatsApp connected ...  [Next: ...]     |
+|  [Next: ...] Getting started: v Customer file  v Files read  x Owner's number ...          |
 |  [Turn ON] [Connect WhatsApp] [Open Customer Info File] [Open Messages & Settings]         |
 |            [Check the files now (F5)]                                          [More v]    |
 |  Find: [__________] [Clear]                                                                |
@@ -408,6 +409,8 @@ Closing the window stops all automatic messages until the app is opened again. T
 
 Leave the window open, and minimise it instead.
 
+Shutting down or restarting Windows needs no extra click: the app closes by itself, without a question, and is ON again after the next start. If a message was being sent at that moment, it shows as CHECK THE CHAT.
+
 [Back to contents](#contents)
 
 ---
@@ -452,6 +455,7 @@ If the message was already sent, changing the date does not send it again.
 1. Open the **Data check** tab.
     - The first line is a summary. For example: "1,200 customer rows read: 5 must be fixed, 8 to check."
     - Below it, the most important lines come first.
+    - Three or more rows with the same problem share one line, such as "7 lines: row 12 (TAN), row 40 (LEE)...". Double-click it to see every row.
 2. Read the line. It says what to do, which file to fix it in, where, and what the problem is. For example:
     - **Must fix** · Customer file · row 1926 (TAN) · CONTACT NO is missing or not a valid phone number.
 3. Click **Open Customer Info File**. Go to that row, correct it, and save.
@@ -471,7 +475,7 @@ What the levels mean:
 
 ### Task 5. Answer a CHECK THE CHAT line
 
-CHECK THE CHAT means the app is not sure a message went out. For example, the power failed while it was sending.
+CHECK THE CHAT means the app is not sure a message went out. For example, the power failed while it was sending, or WhatsApp still showed a clock instead of a tick because the internet dropped. A message with a clock can still go out later: wait until the clock is gone before you answer.
 
 The app never resends these by itself, so a customer never gets the same message twice.
 
@@ -717,7 +721,7 @@ Each row is one message rule. These columns control timing:
 | Column | What it means | Delivered value |
 |---|---|---|
 | `due_column` | The column in your customer file that holds the follow-up date. | 1ST FOLLOW UP, 2ND FOLLOW UP |
-| `offset_days` | Days after DOC, used when the follow-up cell is empty. | 14 and 270 for adults, 180 to 1,080 for children |
+| `offset_days` | Days after DOC, used when the follow-up cell is empty. Below 0 switches a follow-up off (birthdays may use it). | 14 and 270 for adults, 180 to 1,080 for children |
 | `grace_days` | How many days late a message may still go out by itself. | 10 and 14 |
 | `enabled` | Yes to send this message, No to stop it. | Yes |
 
@@ -804,6 +808,8 @@ Start with the banner, or the latest notice in the footer. It always says what t
 | "Outside sending hours" | Nothing. This is normal outside 09:00 to 22:00. |
 | "Stopped because the sending hours ended" | Nothing. The rest go out when sending hours start again. |
 | "This sheet is hidden, so its ... customer row(s) get no messages" (Data check) | Nothing, if it is an old copy. If its customers should get messages, right-click any sheet tab in Excel, choose **Unhide**, and save. |
+| "'Send until' is there 2 times" (Data check) | The same setting is on two rows. Type the right value on the row the line names, and delete the other row. |
+| "The app could not see WhatsApp's tick" (Activity, Detail column) | Look in the chat. If the message has a tick, all is well; if every message says this, tell support. |
 | "Daily limit of 30 messages reached" | Nothing. The rest go out tomorrow. |
 
 **Anything else**

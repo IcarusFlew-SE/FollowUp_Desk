@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -73,6 +74,16 @@ def _tree(parent: tk.Misc, columns: list[tuple[str, str, int]]) -> tuple[ttk.Fra
     return frame, tree
 
 
+def keep_awake(on: bool) -> None:
+    """While ON, Windows does not put an idle PC to sleep (a sleeping PC sends nothing). The screen may still turn off, and
+    shutting down, restarting or choosing Sleep work as usual. Windows forgets this by itself when the app ends."""
+    if sys.platform.startswith("win"):
+        import ctypes
+        continuous, system_required = 0x80000000, 0x00000001
+        if not ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(continuous | (system_required if on else 0))):
+            log.warning("Windows did not accept the request to stay awake. Set Sleep to Never in the Windows power settings.")
+
+
 def open_file(path: str) -> None:
     if sys.platform.startswith("win"):
         os.startfile(path)  # type: ignore[attr-defined]
@@ -91,6 +102,8 @@ class App:
         root.geometry(f"{_px(1020)}x{_px(680)}")
         root.minsize(_px(820), _px(520))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.protocol("WM_SAVE_YOURSELF", self.on_windows_ending)      # Windows is shutting down or signing out
+        self._awake = False
         root.report_callback_exception = self._on_error
         self._last_error = -1e9
         self._rows: dict[str, tuple[ttk.Treeview, list, str]] = {}   # tree name -> (tree, all rows, empty text)
@@ -106,9 +119,9 @@ class App:
 
         self.setup = ttk.Frame(root)                 # shown only until everything needed is done
         self.setup_text = ttk.Label(self.setup, font=(FONT, 10))
-        self.setup_text.pack(side="left")
         self.setup_button = ttk.Button(self.setup)
-        self.setup_button.pack(side="left", padx=8)
+        self.setup_button.pack(side="left", padx=(0, 8))      # first, so a narrow window cuts the text, not the button
+        self.setup_text.pack(side="left")
         self._setup_shown = ""
 
         row = ttk.Frame(root)
@@ -465,6 +478,13 @@ class App:
         self.c.shutdown()
         self.root.destroy()
 
+    def on_windows_ending(self) -> None:
+        """Shut down, restart or sign out: close at once, without a question. Windows waits about 5 seconds, so a message
+        being sent right now is not waited for: it shows as CHECK THE CHAT next time. The app stays ON for the next start."""
+        log.info("Windows is shutting down or signing out: FollowUp Desk closes.")
+        self.c.shutdown(wait=3)
+        self.root.destroy()
+
     def _on_error(self, exc, value, tb) -> None:
         if time.monotonic() - self._last_error < 600:     # the tick repeats every second: one report per 10 minutes
             return
@@ -487,6 +507,9 @@ class App:
         level, text = self.c.status()
         self.banner.config(text=text, bg=COLORS[level])
         on = self.c.enabled
+        if on != self._awake:
+            self._awake = on
+            keep_awake(on)
         self.toggle.config(text="Turn OFF" if on else "Turn ON", bg=COLORS["error"] if on else COLORS["ok"],
                            activebackground=COLORS["error"] if on else COLORS["ok"], activeforeground="white")
         self._render_setup()
@@ -509,16 +532,18 @@ class App:
         """'Getting started' line: what is done, and one button for the next step. Hidden once all is done."""
         snap = self.c.snapshot
         s = snap.book.settings if snap and snap.book else None
-        steps = [("Customer file chosen", bool(self.c.cfg.workbook), "Choose file", self.choose_workbook),
-                 ("Files read without errors", bool(snap) and not snap.error, "Open Data check",
+        steps = [("Customer file", bool(self.c.cfg.workbook), "Choose file", self.choose_workbook),
+                 ("Files read", bool(snap) and not snap.error, "Open Data check",
                   lambda: self._select("check"))]
         if snap and snap.book and snap.book.settings_file:          # the shop's own file: go-live date expected
-            steps.append(("Go-live date set", bool(s and s.start_date), "Open Messages & Settings",
+            steps.append(("Go-live date", bool(s and s.start_date), "Open settings",
                           self.on_open_settings))
-        steps += [("WhatsApp connected", self.c.whatsapp is True, "Connect WhatsApp", self.c.connect),
+            steps.append(("Owner's number", shop_phone(snap.book) is not None, "Open settings",
+                          self.on_open_settings))
+        steps += [("WhatsApp", self.c.whatsapp is True, "Connect WhatsApp", self.c.connect),
                   ("Turned ON", self.c.enabled, "Turn ON", self.on_toggle)]
         todo = [step for step in steps if not step[1]]
-        text = "Getting started:   " + "     ".join(("\u2713 " if done else "\u2717 ") + label
+        text = "Getting started:  " + "   ".join(("\u2713 " if done else "\u2717 ") + label
                                                     for label, done, _, _ in steps) if todo else ""
         if text == self._setup_shown:
             return
@@ -669,15 +694,16 @@ class App:
         issues.sort(key=lambda item: (order.get(item[1][0], 3), item[1][1] != "Settings file"))
         notes = [values for _, values in issues if values[0] == "INFO"]      # nothing to do: folded into one line
         todo = [line for line in issues if line[1][0] != "INFO"]
-        shown, hidden = todo[:500], len(todo) - 500           # keep the table quick; counts use every line
+        folded = fold_alike(todo)
+        shown, hidden = folded[:500], len(folded) - 500       # keep the table quick; counts use every line
         kids = sum(1 for c in snap.book.customers if c.kind_on(snap.plan.today) is Kind.CHILD) if snap.book and snap.plan else 0
         if snap.book and snap.book.ok:
-            shown.insert(0, ("summary", ("SUMMARY", "", "", check_summary(len(snap.book.customers), issues, kids))))
+            shown.insert(0, ("summary", ("SUMMARY", "", "", check_summary(len(snap.book.customers), issues, kids)), None))
         if hidden > 0:
-            shown.append(("more", ("INFO", "", "", f"{hidden:,} more lines are not shown here.")))
+            shown.append(("more", ("INFO", "", "", f"{hidden:,} more lines are not shown here."), None))
         if not todo and not snap.error:
-            shown.append(("ok", ("OK", "", "", "No problems found in the customer file.")))
-        lines = [(iid, values, (values[2] or "Data check", values[3])) for iid, values in shown]
+            shown.append(("ok", ("OK", "", "", "No problems found in the customer file."), None))
+        lines = [(iid, values, detail or (values[2] or "Data check", values[3])) for iid, values, detail in shown]
         if notes:
             lines.append(("notes", ("INFO", "", "", f"{len(notes)} notes, nothing to do. Double-click to read them."),
                           ("Notes", "\n\n".join(f"{v[2]}\n{v[3]}" for v in notes))))
@@ -704,6 +730,33 @@ class App:
 def _fix_in(where: str) -> str:
     """Which file the shop fixes a Data check line in: its settings file, or the customer file."""
     return "Settings file" if where.lower().startswith(SETTINGS_SHEETS) else "Customer file"
+
+
+def _kind(text: str) -> str:
+    """A problem without the details that differ per row: the bad value, dates and numbers."""
+    text = re.sub(r"\('.*?'\)", "", text.split(" The rows around it")[0])
+    return re.sub(r"\d[\d*,]*", "#", re.sub(r"\b\d\d [A-Z][a-z]{2} \d{4}\b", "#", text))
+
+
+def fold_alike(lines: list[tuple[str, tuple]]) -> list[tuple[str, tuple, tuple[str, str] | None]]:
+    """Three or more rows with the same problem become one line; double-click lists them all. Every row stays in 'Where',
+    so Find still finds a name. The settings file's own lines are few and each needs its own fix: never folded."""
+    groups: dict[tuple, list[tuple[str, tuple]]] = {}
+    for iid, values in lines:
+        level, fix, where, text = values
+        alone = iid if where.lower().startswith(SETTINGS_SHEETS) else ""
+        groups.setdefault((level, fix, _kind(text), alone), []).append((iid, values))
+    out: list[tuple[str, tuple, tuple[str, str] | None]] = []
+    for (level, fix, _, _), same in groups.items():
+        if len(same) < 3:
+            out += [(iid, values, None) for iid, values in same]
+            continue
+        places = ", ".join(values[2].removeprefix("Customer file ") for _, values in same)
+        texts = [values[3] for _, values in same]
+        example = texts[0] if len(set(texts)) == 1 else f"For example: {texts[0]}"
+        out.append((f"{same[0][0]}+", (level, fix, f"{len(same)} lines: {places}", f"(Double-click for all {len(same)}) {example}"),
+                    (f"{len(same)} lines with the same problem", "\n\n".join(f"{v[2]}\n{v[3]}" for _, v in same))))
+    return out
 
 
 def check_summary(rows_read: int, issues: list[tuple[str, tuple]], children: int = 0) -> str:

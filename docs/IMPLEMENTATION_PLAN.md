@@ -20,7 +20,7 @@ History of how the plan got here (phases 1-3, owner answers, add-ons A1-A9, numb
 | P3 | Owner | Messages & Settings: shop name, wording, `start_date`, `shop_phone` | Banner shows no settings error |
 | P4 | Owner | Fix or accept the rows on **Data check** | Only expected lines remain |
 | P5 | Installer | `--check` for a few dates (see `MAINTAINER.md`) | Due lists match what the shop expects |
-| P6 | Installer | Connect the shop's business number (QR). **Send me a test** to the owner's number (`shop_phone`), then one test row with your own number, DOC 14 days ago | Arrives once, emoji intact, after one click on Approve. In WhatsApp Web the message shows a tick, not a clock, before the app opens the next chat |
+| P6 | Installer | Connect the shop's business number (QR). **Send me a test** to the owner's number (`shop_phone`), then one test row with your own number, DOC 14 days ago | Arrives once, emoji intact, after one click on Approve. In the test row's line on Activity, Detail is empty: the app saw the tick. "Could not see WhatsApp's tick" there = the `status` and `clock` entries of `SELECTORS` need updating. Then, with your own number only, disconnect the internet just after a message is typed: the line must say CHECK THE CHAT |
 | P7 | Installer | Restart the PC | App comes back ON; test row not sent again |
 | P8 | Shop | Delete test row; watch Activity 1-3 days; check the evening summary on the owner's phone and on the Activity tab | No duplicates; no open CHECK THE CHAT lines |
 
@@ -37,7 +37,7 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | W5 | A child's row lacks `KID` in ITEM TYPE and no birth date is known | Adult wording to that number; Data check warns when the same person is child and adult | Staff typing, or the optional `CUSTOMER TYPE` column (ADULT / KID) |
 | W6 | Customer replies STOP | Nothing automatic | Staff type the number on the Opt-out sheet the same day |
 | W10 | `state.db` lost | Could repeat messages inside their window | Daily copies (7) + weekly backup; app refuses to start if the key is missing |
-| W11 | PC off for days | Catches up within the late allowance, then Missed | Power plan "never sleep"; evening summary shows it |
+| W11 | PC off for days | Catches up within the late allowance, then Missed | The app keeps an idle PC awake while ON (31 Dec); evening summary shows it |
 | W15 | WhatsApp restricts the number | Sending stops | Risk accepted by the owner (C8, 10 Dec); the shop's business number is linked on install day |
 
 ## 4. Engineering register
@@ -75,7 +75,8 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | R28 | Part names (MOHD, NUR, SITI...) are greeted with the full name | **Done** 22 Dec |
 | R30 | 3 problems in a row stopped only that round: the app tried again every 5 minutes and gave up on every due customer | **Done** 30 Dec (paused until turned OFF and ON) |
 | R31 | A real test from a test file switched off the first-day approval for the shop's own file | **Done** 30 Dec (each customer file is approved) |
-| R32 | "Sent" means the message left the box. If the internet drops at that moment WhatsApp may still hold it (clock icon) | Open, Medium: check in pilot P6; needs the live page to build a reliable test |
+| R32 | "Sent" means the message left the box. If the internet drops at that moment WhatsApp may still hold it (clock icon) | **Built** 31 Dec: a clock beside the message = CHECK THE CHAT. Tested on a mock page only; the icon names must be confirmed in pilot P6 |
+| R33 | An idle PC went to sleep and sent nothing | **Done** 31 Dec (kept awake while ON; closes by itself at Windows shutdown) |
 | R29 | Smaller audit items (**done** 23 Dec: round crossing 22:00 or midnight; message box vanishing counted as SENT; **done** 26 Dec: customer-file temp copy left in `%TEMP%` after a hard kill). Left: non-atomic V1 migration; a stray cell in the last Excel row makes every load ~25 s; port 47653 held by another program reads as "already running" | Open, Low |
 
 ## 5. Enhancements backlog (none started; each is optional, owner picks)
@@ -85,7 +86,7 @@ Everything else from the old W1-W15 table is handled in code (see `DESIGN.md` se
 | E1 | **Done** 10 Dec: daily summary retried once if definitely not sent; also shown on the Activity tab | Keeps R1 reliable; visible on the desktop | XS |
 | E2 | **Done** 10 Dec: "Send me a test" asks first, showing the masked `shop_phone` | A typo in the number is caught before sending | XS |
 | E3 | **Done** 10 Dec: banner "ON. Last check 14:05. Next check in about 4 min." | Staff see at a glance it is alive | XS |
-| E4 | Data check groups errors by fix ("5 rows: phone missing") with one example each | Faster fixing for 1,000+ rows | S |
+| E4 | **Done** 31 Dec: Data check groups errors by fix ("5 rows: phone missing") with one example each | Faster fixing for 1,000+ rows | S |
 | E7 | Weekly reminder on the banner: "Back up today" with the three file paths | W10 | XS |
 | E8 | Lock file instead of port (R4) | One less unexplained "already running" | S |
 | E9 | CI on 3.11 + ruff (R8) | Catches regressions before a release | S |
@@ -97,7 +98,7 @@ Not proposed (scope creep or against the design): in-app message editor, reply i
 
 | # | Question | Default if nobody answers |
 |---|---|---|
-| J1-J7 | Developer-side actions for the judgement calls (`EVALUATION.md` section 3)? | J1, J3 done 23 Dec; J2, J4 need nothing; J5-J7 not started |
-| E4, E7-E10 | Any further enhancements? | None |
+| J1-J7 | Developer-side actions for the judgement calls (`EVALUATION.md` section 3)? | All done or need nothing (J1, J3 23 Dec; J5-J7 31 Dec) |
+| E7-E10 | Any further enhancements? | None |
 
 Answered 10 Dec: **C8** risk accepted; the shop's business number is linked by QR on install day. **C10** the file stays on the shop PC (no OneDrive). **Summary number:** the owner's own WhatsApp (`shop_phone`), also shown in the window. **C11** E1-E3 done.

@@ -22,7 +22,7 @@ logged-in WhatsApp Web page, matters most and is unproven. If it fails, it fails
 
 | Check | Result |
 |---|---|
-| Automated tests (`docs/verification/run_tests.py`, ~3-6 min) | 646 pass on Python 3.14 and 3.11 (30 Dec) |
+| Automated tests (`docs/verification/run_tests.py`, ~3-6 min) | 663 pass on Python 3.14 (31 Dec); 646 on 3.11 (30 Dec), and the changed parts again on 31 Dec |
 | Adversarial runtime tests (`tests/test_adversarial_runtime.py`) | 33: crashes, races, DB faults, clock edges, cap at midnight, file swaps |
 | Adversarial input tests (`tests/test_adversarial_input.py`) | ~160 cases: phones, dates, names, templates, layouts, settings, opt-out, invariant 1 |
 | Sender mechanics against a local mock page | Pass, including "old draft in the box is never sent" |
@@ -57,7 +57,7 @@ Real-file facts (10 Dec, counts only): 0 landline numbers, 1 visible sheet (none
 | J6 | `offset_days` below 0 accepted | No use in the shop file (a message before the collection date makes no sense) | **Dev:** for the shop file, a negative offset switches that rule off with a plain error; the starter workbook keeps allowing it | XS |
 | J7 | No length limit on a message or a name | Low: WhatsApp accepts ~65,000 characters; very long texts read badly | **Dev:** Data check warning when a message is over 1,000 characters or a name over 60 | XS |
 
-**J1 and J3 are done** (23 Dec; the table shows the behaviour before). Still open: J5, J6, J7, best done together.
+**J1 and J3 (23 Dec) and J5, J6, J7 (31 Dec) are done**; the table shows the behaviour before. J6 leaves birthday rules alone.
 Each one: a test that fails before the change, the full suite, and the real-file replay (only Data check lines may change).
 
 ## 4. What this does not show

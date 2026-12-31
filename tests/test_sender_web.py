@@ -18,7 +18,7 @@ CHROMIUM = next(iter(glob.glob("/opt/pw-browsers/chromium-*/chrome-linux/chrome"
                      + glob.glob(r"C:\Program Files*\Microsoft\Edge\Application\msedge.exe")), None)
 pytestmark = pytest.mark.skipif(CHROMIUM is None, reason="no Chromium available")
 
-CHAT = """<html><body><div id="pane-side">chats</div>
+CHAT = """<html><body><div id="pane-side">chats <span data-icon="msg-time"></span></div><div id="main"></div>
 <footer><div id="box" contenteditable="true"></div></footer>
 <script>
 const p = new URLSearchParams(location.search), box = document.getElementById('box');
@@ -34,6 +34,10 @@ box.addEventListener('keydown', e => {
     setTimeout(() => document.body.appendChild(f), 300);
     return;
   }
+  const icon = document.createElement('span'), to = p.get('phone');     // clock first, then a tick, as WhatsApp does
+  icon.dataset.icon = 'msg-time';
+  if (to !== '777') document.getElementById('main').append(icon);       // 777: WhatsApp renamed its icons
+  if (to !== '555') setTimeout(() => { icon.dataset.icon = 'msg-check'; }, 1300);     // 555: no internet, the clock stays
   fetch('/log', {method: 'POST', body: JSON.stringify({phone: p.get('phone'), text: box.innerText})})
     .then(() => { box.innerText = ''; });
 });
@@ -126,6 +130,22 @@ def test_a_box_that_vanishes_after_enter_is_uncertain_not_sent(sender):
 
 def test_a_box_that_is_redrawn_empty_counts_as_sent(sender):
     assert sender.send("444", "hello").outcome is Outcome.SENT
+
+
+def test_a_message_whatsapp_still_holds_is_uncertain_not_sent(sender):
+    """R32: the box is empty but the message shows a clock, so it is still on this PC."""
+    result = sender.send("555", "hello")
+    assert result.outcome is Outcome.UNCERTAIN and "clock" in result.detail
+
+
+def test_a_tick_that_comes_late_still_counts_as_sent(sender):
+    result = sender.send("60123456789", "hello")
+    assert result.outcome is Outcome.SENT and result.detail == ""
+
+
+def test_no_icon_at_all_is_sent_but_says_the_tick_was_not_seen(sender):
+    result = sender.send("777", "hello")
+    assert result.outcome is Outcome.SENT and "tick" in result.detail
 
 
 def test_no_internet_before_enter_is_a_definite_failure_not_uncertain(tmp_path):
